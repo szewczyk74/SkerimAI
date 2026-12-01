@@ -621,6 +621,68 @@ def test_wykonaj_zglasza_brak_programu():
         instalacja.wykonaj(["nie-ma-takiego-programu-skerimai"])
 
 
+CONFIG_CODEX = (
+    'model = "gpt-5"\r\n\r\n'
+    "[mcp_servers.laravel-boost]\r\n"
+    'command = "php"\r\n'
+    'args = ["artisan", "boost:mcp"]\r\n\r\n'
+    "[mcp_servers.skerimai]\r\n"
+    "command = 'C:\\stary\\skerimai-mcp.exe'\r\n\r\n"
+    "[mcp_servers.skerimai.env]\r\n"
+    'X = "1"\r\n\r\n'
+    "[projects.'C:\\Projekty\\SkerimAI']\r\n"
+    'trust_level = "trusted"\r\n'
+)
+
+
+def bez_codex(cli):
+    """Komputer z samą aplikacją Codex: `claude` jest, polecenia `codex` nie ma."""
+    def wykonaj(polecenie):
+        if polecenie[0] == "codex":
+            raise FileNotFoundError("codex")
+        return cli(polecenie)
+    return wykonaj
+
+
+def test_codex_bez_polecenia_zapisuje_config_toml(miejsca, program, cli):
+    miejsca.config_codex.write_bytes(CONFIG_CODEX.encode("utf-8"))
+
+    wyniki = stany(konfiguruj(miejsca, program, wykonaj=bez_codex(cli)))
+    ustawienia = tomllib.loads(miejsca.config_codex.read_text(encoding="utf-8"))
+
+    assert wyniki["Serwer MCP w Codex"] == "zaktualizowano"
+    assert ustawienia["mcp_servers"]["skerimai"] == {"command": str(program.serwer_mcp)}  # bez starego .env
+    assert ustawienia["mcp_servers"]["laravel-boost"]["args"] == ["artisan", "boost:mcp"]
+    assert ustawienia["projects"]["C:\\Projekty\\SkerimAI"] == {"trust_level": "trusted"}
+    assert ustawienia["model"] == "gpt-5"
+    tekst = miejsca.config_codex.read_bytes().decode("utf-8")
+    assert "\n" not in tekst.replace("\r\n", "")  # końce linii jak w pliku
+    assert stany(konfiguruj(miejsca, program, wykonaj=bez_codex(cli)))["Serwer MCP w Codex"] == "bez zmian"
+    wynik = {w.nazwa: w for w in sprawdz(miejsca, program, Sciezki(miejsca.dom / "archiwum"), [])}
+    assert wynik["Serwer MCP w Codex"].stan == OK
+
+    assert stany(konfiguruj(miejsca, program, usun=True, wykonaj=bez_codex(cli)))["Serwer MCP w Codex"] == "usunięto"
+    ustawienia = tomllib.loads(miejsca.config_codex.read_text(encoding="utf-8"))
+    assert "skerimai" not in ustawienia["mcp_servers"] and "laravel-boost" in ustawienia["mcp_servers"]
+
+
+def test_codex_bez_polecenia_na_pustym_folderze(miejsca, program, cli):
+
+    assert stany(konfiguruj(miejsca, program, wykonaj=bez_codex(cli)))["Serwer MCP w Codex"] == "dodano"
+    assert miejsca.config_codex.read_text(encoding="utf-8") == f"[mcp_servers.skerimai]\ncommand = '{program.serwer_mcp}'\n"
+
+
+def test_codex_bez_polecenia_nie_psuje_nietypowego_wpisu(miejsca, program, cli):
+    """Wpis jako tabela w linii – tego nie umiemy bezpiecznie podmienić, więc plik zostaje nietknięty."""
+    tekst = "[mcp_servers]\nskerimai = { command = 'C:\\\\stary.exe' }\n"
+    miejsca.config_codex.write_text(tekst, encoding="utf-8")
+
+    wynik = {w.nazwa: w for w in konfiguruj(miejsca, program, wykonaj=bez_codex(cli))}["Serwer MCP w Codex"]
+
+    assert wynik.stan == BLAD and "nic nie zmieniono" in wynik.opis
+    assert miejsca.config_codex.read_text(encoding="utf-8") == tekst
+
+
 def test_codex_z_aplikacji_bez_cli_w_path(tmp_path, monkeypatch):
     """Sama aplikacja Codex: `codex` nie jest w PATH, CLI leży w jej folderze bin – bierze najnowsze."""
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -850,6 +912,13 @@ def test_najnowsza_wersja_raz_na_dobe(tmp_path):
     teraz[0] += instalacja.SPRAWDZANIE_WERSJI_S
     assert najnowsza() == "0.3.0" and len(pytania) == 3
     assert najnowsza() == "0.3.0" and len(pytania) == 3
+
+    # Sprawdź aktualizacje w menu ikony: od razu; bez sieci None, zapamiętana wersja zostaje
+    assert instalacja.najnowsza_wersja(plik, pobierz, lambda: teraz[0], wymus=True) is None and len(pytania) == 4
+    assert najnowsza() == "0.3.0"
+    wersja = "0.4.0"
+    assert instalacja.najnowsza_wersja(plik, pobierz, lambda: teraz[0], wymus=True) == "0.4.0"
+    assert najnowsza() == "0.4.0" and len(pytania) == 5
 
     plik.write_text("zepsuty", encoding="utf-8")
     wersja = "0.4.0"

@@ -106,7 +106,8 @@ Ograniczenia:
 ## Aktualizacja
 
 SkerimAI raz na dobę sprawdza, czy na GitHubie jest nowsza wersja. Gdy jest, ikona w zasobniku dostaje żółtą
-kropkę, a jej menu – pozycję **Zainstaluj aktualizację**.
+kropkę, a jej menu – pozycję **Zainstaluj aktualizację**. Żeby nie czekać, wybierz w menu ikony
+**Sprawdź aktualizacje** – SkerimAI zapyta GitHuba od razu i w powiadomieniu napisze, co zrobić dalej.
 
 1. Zamknij wszystkie sesje Claude Code i Codex (ich serwery MCP blokują pliki programu; aplikację Claude zakończ
    z jej ikony w zasobniku). Dopóki działają, pozycja w menu jest nieaktywna i podaje, ile sesji zostało.
@@ -166,6 +167,7 @@ Kropka i podpowiedź odświeżają się co 30 s, pełne sprawdzenie (jak `skerim
 | **Więcej ▸ Otwórz folder archiwum** | `%USERPROFILE%\.skerimai` w Eksploratorze |
 | **Więcej ▸ Otwórz dziennik** | `archiwizator.log` w Notatniku |
 | **Zainstaluj aktualizację** | tylko gdy jest nowsza wersja – patrz [Aktualizacja](#aktualizacja) |
+| **Sprawdź aktualizacje** | gdy nie ma znanej aktualizacji: sprawdza GitHuba od razu, wynik w powiadomieniu |
 | **Zakończ** | zamyka ikonę (do następnego logowania albo `skerimai konfiguruj`) |
 
 ### Okno stanu

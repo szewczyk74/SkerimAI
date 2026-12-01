@@ -338,9 +338,11 @@ def pobierz_najnowsza_wersje(pobierz: Callable[[str], str] = _pobierz) -> str:
 
 
 def najnowsza_wersja(plik: Path, pobierz: Callable[[str], str] = _pobierz,
-                     teraz: Callable[[], float] = time.time) -> str | None:
+                     teraz: Callable[[], float] = time.time, wymus: bool = False) -> str | None:
     """Najnowsza wersja, sprawdzana na GitHubie raz na dobę; wynik zapamiętany w `plik`. Gdy GitHub nie
-    odpowiada – ostatnia zapamiętana, a następna próba też dopiero po dobie (ikona sprawdza stan co 10 minut)."""
+    odpowiada – ostatnia zapamiętana, a następna próba też dopiero po dobie (ikona sprawdza stan co 10 minut).
+    `wymus` (Sprawdź aktualizacje w menu ikony): pyta GitHuba od razu, a gdy nie odpowiada – None,
+    zapamiętana wersja zostaje."""
     try:
         zapis = _wczytaj_json(plik)
     except (OSError, ValueError):
@@ -348,12 +350,13 @@ def najnowsza_wersja(plik: Path, pobierz: Callable[[str], str] = _pobierz,
     sprawdzono, wersja = zapis.get("sprawdzono"), zapis.get("wersja")
     if not isinstance(wersja, str):
         wersja = None
-    if isinstance(sprawdzono, (int, float)) and 0 <= teraz() - sprawdzono < SPRAWDZANIE_WERSJI_S:
+    if not wymus and isinstance(sprawdzono, (int, float)) and 0 <= teraz() - sprawdzono < SPRAWDZANIE_WERSJI_S:
         return wersja
     try:
         wersja = pobierz_najnowsza_wersje(pobierz)
     except (OSError, ValueError):
-        pass
+        if wymus:
+            return None
     try:
         _zapisz(plik, json.dumps({"sprawdzono": teraz(), "wersja": wersja}))
     except OSError:
@@ -523,6 +526,7 @@ def konfiguruj(miejsca: Miejsca, program: Program, usun: bool = False, wykonaj: 
             "Serwer MCP w Codex", lambda: _serwer_codex(miejsca), program, usun, wykonaj,
             dodaj=["codex", "mcp", "add", SERWER, "--", str(program.serwer_mcp)],
             usun_polecenie=["codex", "mcp", "remove", SERWER],
+            bez_cli=lambda nowy: _zapisz_serwer_codex(miejsca, nowy),
         ) if codex else _brak("Serwer MCP w Codex", "Codex"),
         _mcp_opencode(miejsca, program, usun) if miejsca.opencode.is_dir() else _brak(NAZWA_MCP_OPENCODE, "OpenCode"),
         _mcp_antigravity(miejsca, program, usun) if antigravity else _brak(NAZWA_MCP_ANTIGRAVITY, "Antigravity"),
@@ -634,6 +638,41 @@ def _serwer_codex(miejsca: Miejsca) -> dict | None:
     with open(miejsca.config_codex, "rb") as plik:
         serwer = tomllib.load(plik).get("mcp_servers", {}).get(SERWER)
     return serwer if isinstance(serwer, dict) else None
+
+
+# Tabela `[mcp_servers.skerimai]` i jej podtabele (`.env`) – do następnego nagłówka innej tabeli.
+_TABELA_CODEX = re.compile(r'^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*("skerimai"|skerimai)[ \t]*(\.[^\]]*)?\][ \t]*(#.*)?$')
+_NAGLOWEK_TOML = re.compile(r"^[ \t]*\[")
+
+
+def _zapisz_serwer_codex(miejsca: Miejsca, program: Program | None) -> None:
+    """Jak `codex mcp add/remove`, gdy polecenia `codex` nie ma (sama aplikacja Codex, np. ze Sklepu Microsoft):
+    usuwa naszą tabelę z config.toml i (gdy `program`) dopisuje nową na końcu; resztę pliku zostawia bez zmian.
+    ValueError, gdy wynik nie byłby poprawnym TOML-em z oczekiwanym wpisem – wtedy plik zostaje nietknięty."""
+    plik = miejsca.config_codex
+    tekst = plik.read_bytes().decode("utf-8-sig") if plik.is_file() else ""
+    nl = "\r\n" if "\r\n" in tekst else "\n"
+    zostaja, nasza = [], False
+    for linia in tekst.splitlines(keepends=True):
+        if _NAGLOWEK_TOML.match(linia):
+            nasza = bool(_TABELA_CODEX.match(linia.rstrip("\r\n")))
+        if not nasza:
+            zostaja.append(linia)
+    nowy = "".join(zostaja).rstrip("\r\n")
+    if program is not None:
+        if "'" in str(program.serwer_mcp):
+            raise ValueError(f"ścieżka z apostrofem: {program.serwer_mcp}")
+        nowy += (nl * 2 if nowy else "") + f"[mcp_servers.{SERWER}]{nl}command = '{program.serwer_mcp}'"
+    nowy = nowy + nl if nowy else ""
+    try:
+        wpis = tomllib.loads(nowy).get("mcp_servers", {}).get(SERWER)
+    except tomllib.TOMLDecodeError as blad:
+        raise ValueError(f"{miejsca.krotko(plik)}: {blad}") from blad
+    poprawny = wpis is None if program is None else _zgodny(wpis, program)
+    if not poprawny:
+        raise ValueError(f"wpis {SERWER} zapisany inaczej niż tabelą [mcp_servers.{SERWER}]")
+    if nowy != tekst:
+        _zapisz(plik, nowy)
 
 
 NAZWA_MCP_OPENCODE = "Serwer MCP w OpenCode"
@@ -754,7 +793,9 @@ def _zgodny(serwer: dict | None, program: Program) -> bool:
 
 
 def _serwer_mcp(nazwa: str, odczytaj: Callable[[], dict | None], program: Program, usun: bool, wykonaj: Wykonaj,
-                dodaj: list[str], usun_polecenie: list[str]) -> Wynik:
+                dodaj: list[str], usun_polecenie: list[str],
+                bez_cli: Callable[[Program | None], None] | None = None) -> Wynik:
+    """`bez_cli`: zapis wprost do pliku konfiguracji, gdy polecenia aplikacji nie ma (None – usuwa wpis)."""
     try:
         obecny = odczytaj()
     except ValueError as blad:
@@ -772,8 +813,15 @@ def _serwer_mcp(nazwa: str, odczytaj: Callable[[], dict | None], program: Progra
         try:
             wynik = wykonaj(polecenie)
         except FileNotFoundError:
-            return Wynik(nazwa, BLAD, f"nie znaleziono polecenia {polecenie[0]} – wykonaj ręcznie: "
-                                      + subprocess.list2cmdline(polecenia[-1]))
+            if bez_cli is None:
+                return Wynik(nazwa, BLAD, f"nie znaleziono polecenia {polecenie[0]} – wykonaj ręcznie: "
+                                          + subprocess.list2cmdline(polecenia[-1]))
+            try:
+                bez_cli(None if usun else program)
+            except (OSError, ValueError) as blad:
+                return Wynik(nazwa, BLAD, f"bez polecenia {polecenie[0]} zapis do pliku konfiguracji się nie udał "
+                                          f"({blad}) – nic nie zmieniono")
+            break
         except (OSError, subprocess.SubprocessError) as blad:
             return Wynik(nazwa, BLAD, f"{subprocess.list2cmdline(polecenie[:3])}: {blad}")
         if wynik.returncode:

@@ -381,6 +381,26 @@ class Zasobnik:
         if not self._w_oknie(rozwojowa, "--polecenie", "SkerimAI – aktualizacja", "--", *polecenie):
             self._w_konsoli(polecenie, "SkerimAI – aktualizacja")
 
+    def sprawdz_aktualizacje(self) -> None:
+        """Od razu, bez czekania na dobowe sprawdzenie; menu dostaje „Zainstaluj aktualizację”, a dymek mówi,
+        co zrobić dalej."""
+        program = program_docelowy()
+        wersja = najnowsza_wersja(self.sciezki.wydanie, wymus=True) if program.kod is None else None
+        self.sprawdz_pelne()
+        self.odswiez()
+        if self.stan.aktualizacja:
+            nowa = f"SkerimAI {wersja}" if wersja else "Nowsza wersja SkerimAI"
+            if self.stan.serwery:
+                dalej = (f"Zamknij {liczba(self.stan.serwery, 'sesję', 'sesje', 'sesji')} Claude Code i Codex "
+                         "(aplikację Claude zakończ z jej ikony), potem w menu ikony: Zainstaluj aktualizację.")
+            else:
+                dalej = "W menu ikony wybierz: Zainstaluj aktualizację."
+            powiadomienie.pokaz("Jest aktualizacja", f"{nowa}. {dalej}")
+        elif program.kod is None and wersja is None:
+            powiadomienie.pokaz("Nie można sprawdzić aktualizacji", "GitHub nie odpowiada – spróbuj później.")
+        else:
+            powiadomienie.pokaz("Brak aktualizacji", f"SkerimAI {program.wersja} to najnowsza wersja.")
+
     def _aktualizuj_z_wydania(self, program: Program) -> None:
         """Okno postępu i instalacja z wydania uruchomione przez uv z jego pamięci podręcznej, czyli nowa wersja
         instaluje samą siebie. Pobranie i przygotowanie trwa chwilę, zanim okno się pokaże."""
@@ -432,6 +452,8 @@ class Zasobnik:
                               enabled=False)
             else:
                 yield pozycja("Zainstaluj aktualizację", self._w_tle(self.aktualizuj))
+        else:
+            yield pozycja("Sprawdź aktualizacje", self._w_tle(self.sprawdz_aktualizacje))
         yield pystray.Menu.SEPARATOR
         yield pozycja("Zakończ", lambda: self.zakoncz())
 

@@ -271,7 +271,8 @@ def test_menu_pokazuje_problemy_i_aktualizacje(sciezki, tmp_path, zrodlo):
 
     w_porzadku = teksty([], 0)
     assert w_porzadku[0] == ("SkerimAI – w porządku", False)  # bez archiwum – bez liczby rozmów
-    assert [t for t, _ in w_porzadku[1:]] == ["Edytuj pamięć…", "Archiwizuj teraz", "Sprawdź stan", "Więcej", "Zakończ"]
+    assert [t for t, _ in w_porzadku[1:]] == ["Edytuj pamięć…", "Archiwizuj teraz", "Sprawdź stan", "Więcej",
+                                        "Sprawdź aktualizacje", "Zakończ"]
     zasobnik = zasobnik_testowy(sciezki, tmp_path, zrodlo, [], [], 0)
     zasobnik.rozmowy = 5
     assert next(iter(zasobnik.pozycje_menu())).text == "SkerimAI · 5 rozmów – w porządku"
@@ -284,6 +285,43 @@ def test_menu_pokazuje_problemy_i_aktualizacje(sciezki, tmp_path, zrodlo):
     assert ("Zainstaluj aktualizację", True) in teksty(aktualizacja, 0)
     assert ("Zainstaluj aktualizację – najpierw zamknij 2 sesje Claude Code i Codex", False) in teksty(aktualizacja, 2)
     assert ("Aplikację Claude zakończ z jej ikony – zamknięte okno zostawia sesje", False) in teksty(aktualizacja, 2)
+    assert "Sprawdź aktualizacje" not in [t for t, _ in teksty(aktualizacja, 0)]
+
+
+def test_sprawdz_aktualizacje_od_razu(sciezki, tmp_path, zrodlo, monkeypatch):
+    """Przycisk w menu: GitHub od razu (wymus), potem pełne sprawdzenie i dymek z tym, co zrobić dalej."""
+    powiadomienia, wymuszone = [], []
+    monkeypatch.setattr(ikona, "program_docelowy", lambda: ikona.Program(tmp_path / "Scripts", wersja="0.2.0"))
+    monkeypatch.setattr(ikona.powiadomienie, "pokaz", lambda tytul, tresc: powiadomienia.append((tytul, tresc)))
+    najnowsza = [None]
+
+    def najnowsza_wersja(plik, wymus=False):
+        wymuszone.append(wymus)
+        return najnowsza[0]
+
+    monkeypatch.setattr(ikona, "najnowsza_wersja", najnowsza_wersja)
+    wyniki, serwery = [], [0]
+    zasobnik = ikona.Zasobnik(sciezki, Miejsca(tmp_path / "dom"), adaptery=[zrodlo],
+                              zlec_archiwizacje=lambda *a, **k: None, sprawdzaj=lambda: list(wyniki),
+                              policz_serwery=lambda: serwery[0])
+
+    zasobnik.sprawdz_aktualizacje()
+    assert wymuszone == [True]
+    assert powiadomienia[-1][0] == "Nie można sprawdzić aktualizacji"
+
+    najnowsza[0] = "0.2.0"
+    zasobnik.sprawdz_aktualizacje()
+    assert powiadomienia[-1] == ("Brak aktualizacji", "SkerimAI 0.2.0 to najnowsza wersja.")
+
+    najnowsza[0] = "0.3.0"
+    wyniki.append(Wynik("Program", UWAGA, "jest nowsza wersja 0.3.0"))
+    zasobnik.sprawdz_aktualizacje()
+    assert powiadomienia[-1] == ("Jest aktualizacja", "SkerimAI 0.3.0. W menu ikony wybierz: Zainstaluj aktualizację.")
+    assert zasobnik.stan.aktualizacja  # menu od razu z „Zainstaluj aktualizację”
+
+    serwery[0] = 1
+    zasobnik.sprawdz_aktualizacje()
+    assert powiadomienia[-1][1].startswith("SkerimAI 0.3.0. Zamknij 1 sesję Claude Code i Codex")
 
 
 def test_aktualizacja_z_wydania_uruchamia_nowa_wersje_przez_uv(sciezki, tmp_path, zrodlo, monkeypatch):
