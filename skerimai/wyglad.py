@@ -25,6 +25,7 @@ NAZWY_ZRODEL = {
     "kreion_silniki": "KreionAI (silniki)",
     "cursor": "Cursor",
     "opencode": "OpenCode",
+    "antigravity": "Antigravity",
 }
 
 

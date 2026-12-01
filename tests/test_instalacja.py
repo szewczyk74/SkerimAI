@@ -80,6 +80,7 @@ def miejsca(tmp_path) -> Miejsca:
     m.claude.mkdir(parents=True)
     m.codex.mkdir()
     m.opencode.mkdir(parents=True)
+    (m.gemini / "config").mkdir(parents=True)
     return m
 
 
@@ -112,8 +113,10 @@ def test_konfiguruje_wszystko_na_czystym_komputerze(miejsca, program, cli):
         "Serwer MCP w Claude Code": "dodano",
         "Serwer MCP w Codex": "dodano",
         "Serwer MCP w OpenCode": "dodano",
+        "Serwer MCP w Antigravity": "dodano",
         "Wskazówka w ~\\.claude\\CLAUDE.md": "dodano",
         "Wskazówka w ~\\.codex\\AGENTS.md": "dodano",
+        "Wskazówka w ~\\.gemini\\GEMINI.md": "dodano",
         "Powiadomienia Windows": "pominięto",  # SKERIMAI_POWIADOMIENIA=0 z conftest – testy nie ruszają rejestru
         "Autostart ikony w zasobniku": "dodano" if os.name == "nt" else "pominięto",  # klucz testowy z conftest
     }
@@ -125,7 +128,7 @@ def test_konfiguruje_wszystko_na_czystym_komputerze(miejsca, program, cli):
         ["claude", "mcp", "add", "--scope", "user", "skerimai", str(program.serwer_mcp)],
         ["codex", "mcp", "add", "skerimai", "--", str(program.serwer_mcp)],
     ]
-    for plik in (miejsca.claude_md, miejsca.agents_md):
+    for plik in (miejsca.claude_md, miejsca.agents_md, miejsca.gemini_md):
         assert plik.read_text(encoding="utf-8").splitlines() == instalacja.tekst_wskazowki(program)
     assert not list(miejsca.dom.rglob("*.skerimai.tmp"))
     if os.name == "nt":
@@ -241,6 +244,52 @@ def test_pomija_opencode_gdy_go_nie_ma(miejsca, program, cli):
 
     assert stany(wyniki)["Serwer MCP w OpenCode"] == "pominięto"
     assert not miejsca.opencode.exists()
+
+
+def test_antigravity_obsluguje_pusty_plik_wiele_lokalizacji_i_usuwa_tylko_swoje(miejsca, program, cli):
+    glowny = miejsca.gemini / "config" / "mcp_config.json"
+    glowny.write_text("", encoding="utf-8")  # Antigravity tworzy puste 0-bajtowe mcp_config.json
+    ide = miejsca.gemini / "antigravity-ide" / "mcp_config.json"
+    ide.parent.mkdir(parents=True)
+    cudze = {"mcpServers": {"inny": {"command": "other-mcp"}}}
+    ide.write_text(json.dumps(cudze), encoding="utf-8")
+    t3 = miejsca.dom / ".t3" / "userdata" / "providers" / "antigravity" / "hash1" / "config" / "mcp_config.json"
+    t3.parent.mkdir(parents=True)
+    t3.write_text("", encoding="utf-8")
+
+    wyniki = {w.nazwa: w for w in konfiguruj(miejsca, program, wykonaj=cli)}
+
+    assert wyniki["Serwer MCP w Antigravity"].stan == "dodano"
+    assert "3 pliki" in wyniki["Serwer MCP w Antigravity"].opis
+    for plik in (glowny, ide, t3):
+        assert json.loads(plik.read_text(encoding="utf-8"))["mcpServers"]["skerimai"] == {"command": str(program.serwer_mcp)}
+    assert json.loads(ide.read_text(encoding="utf-8"))["mcpServers"]["inny"] == cudze["mcpServers"]["inny"]
+
+    assert {w.nazwa: w.stan for w in sprawdz(miejsca, program, Sciezki(miejsca.dom / "brak"), [])}[
+        "Serwer MCP w Antigravity"
+    ] == OK
+
+    konfiguruj(miejsca, program, usun=True, wykonaj=cli)
+
+    assert json.loads(glowny.read_text(encoding="utf-8")) == {}
+    assert json.loads(ide.read_text(encoding="utf-8")) == cudze
+    assert json.loads(t3.read_text(encoding="utf-8")) == {}
+
+
+def test_antigravity_nie_rusza_zepsutego_json_i_pomija_gdy_go_nie_ma(miejsca, program, cli):
+    glowny = miejsca.gemini / "config" / "mcp_config.json"
+    glowny.write_text("{zepsuty", encoding="utf-8")
+
+    wyniki = stany(konfiguruj(miejsca, program, wykonaj=cli))
+
+    assert wyniki["Serwer MCP w Antigravity"] == BLAD
+    assert glowny.read_text(encoding="utf-8") == "{zepsuty"
+
+    shutil.rmtree(miejsca.gemini)
+    wyniki = stany(konfiguruj(miejsca, program, wykonaj=cli))
+    assert wyniki["Serwer MCP w Antigravity"] == "pominięto"
+    assert wyniki["Wskazówka w GEMINI.md"] == "pominięto"
+    assert not miejsca.gemini.exists()
 
 
 def test_brak_cli_to_blad_z_poleceniem_do_wykonania_recznie(miejsca, program):
@@ -446,9 +495,11 @@ def test_sprawdz_po_konfiguracji(miejsca, program, cli, archiwum, projekty):
         "Serwer MCP w Claude Code": OK,
         "Serwer MCP w Codex": OK,
         "Serwer MCP w OpenCode": OK,
+        "Serwer MCP w Antigravity": OK,
         "Serwer MCP w KreionAI": INFO,  # nigdy nie błąd – KreionAI może być nieużywany
         "Wskazówka w ~\\.claude\\CLAUDE.md": OK,
         "Wskazówka w ~\\.codex\\AGENTS.md": OK,
+        "Wskazówka w ~\\.gemini\\GEMINI.md": OK,
         "Powiadomienia Windows": INFO,
         "Ikona w zasobniku": UWAGA if os.name == "nt" else INFO,  # wpisana do autostartu, ale nie działa
         "Archiwum": OK,
@@ -460,14 +511,18 @@ def test_sprawdz_po_konfiguracji(miejsca, program, cli, archiwum, projekty):
     assert wyniki["Sesje w źródłach"].opis == "claude_code 2"
 
 
-def test_sprawdz_kreion_tylko_informuje(miejsca, program, sciezki):
+def test_sprawdz_kreion_tylko_informuje(miejsca, program, sciezki, tmp_path, monkeypatch):
     nazwa = "Serwer MCP w KreionAI"
+    monkeypatch.setenv("SKERIMAI_KREION_DIR", str(tmp_path / "kreion"))
+    brak = {w.nazwa: w for w in sprawdz(miejsca, program, sciezki, [])}[nazwa]
+    (tmp_path / "kreion").mkdir()
     nigdy = {w.nazwa: w for w in sprawdz(miejsca, program, sciezki, [])}[nazwa]
     sciezki.katalog.mkdir(parents=True, exist_ok=True)
     sciezki.polaczenie_kreion.write_text("2026-09-01T10:00:00+0200", encoding="utf-8")  # dawno – i tak bez ostrzeżenia
     dawno = {w.nazwa: w for w in sprawdz(miejsca, program, sciezki, [])}[nazwa]
 
-    assert nigdy.stan == INFO and dawno.stan == INFO
+    assert brak.stan == nigdy.stan == dawno.stan == INFO
+    assert brak.opis == "brak KreionAI"  # bez KreionAI nic do zrobienia
     assert f"{program.serwer_mcp} --klient kreion" in nigdy.opis  # gotowy wpis do formatki KreionAI
     assert "ostatnie połączenie 2026-09-01 10:00" in dawno.opis
 
@@ -564,6 +619,18 @@ def test_brak_bazy_to_blad_tylko_gdy_sa_rozmowy(sciezki):
 def test_wykonaj_zglasza_brak_programu():
     with pytest.raises(FileNotFoundError):
         instalacja.wykonaj(["nie-ma-takiego-programu-skerimai"])
+
+
+def test_codex_z_aplikacji_bez_cli_w_path(tmp_path, monkeypatch):
+    """Sama aplikacja Codex: `codex` nie jest w PATH, CLI leży w jej folderze bin – bierze najnowsze."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert instalacja._codex_z_aplikacji() is None
+    stary, nowy = (tmp_path / "OpenAI" / "Codex" / "bin" / skrot / "codex.exe" for skrot in ("aaa", "bbb"))
+    for plik, czas in ((stary, 2_000_000_000), (nowy, 1_000_000_000)):
+        plik.parent.mkdir(parents=True)
+        plik.write_bytes(b"")
+        os.utime(plik, (czas, czas))
+    assert instalacja._codex_z_aplikacji() == str(stary)
 
 
 # ---------------------------------------------------------------- kopie programu i instaluj

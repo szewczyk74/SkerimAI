@@ -1,9 +1,9 @@
 # SkerimAI – instrukcja obsługi
 
 SkerimAI to trwałe archiwum wszystkich rozmów z aplikacjami AI: **Claude Code**, **Codex**,
-**Cursor** i **OpenCode**.
+**Cursor**, **OpenCode** i **Antigravity**.
 Zapisuje pełną treść rozmów i załączniki (obrazy, PDF, DOCX, TXT) we własnej bazie, więc nic nie ginie,
-nawet gdy aplikacja skasuje swoje sesje. Claude Code, Codex i OpenCode przeszukują to archiwum same – przez serwer MCP
+nawet gdy aplikacja skasuje swoje sesje. Claude Code, Codex, OpenCode i Antigravity przeszukują to archiwum same – przez serwer MCP
 `skerimai` – gdy pytasz o wcześniejsze ustalenia („jak ustaliliśmy…”, „pamiętasz…”, „co robiliśmy z…”).
 
 ## Spis treści
@@ -41,7 +41,7 @@ w rodzaju „na czym skończyliśmy?”.
 ### Wymagania
 
 - Windows 10/11,
-- co najmniej jedna z aplikacji: Claude Code, Codex, OpenCode, Cursor.
+- co najmniej jedna z aplikacji: Claude Code, Codex, OpenCode, Cursor, Antigravity.
 
 Pythona ani gita nie trzeba instalować: instalator pobiera [uv](https://docs.astral.sh/uv/), a uv – własnego
 Pythona.
@@ -55,13 +55,21 @@ Pythona.
    irm https://raw.githubusercontent.com/szewczyk74/SkerimAI/main/instaluj.ps1 | iex
    ```
 
+   Zamiast tego można wkleić w okno **Uruchamianie** (Win+R) – okno PowerShell zostanie otwarte do końca instalacji:
+
+   ```
+   powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/szewczyk74/SkerimAI/main/instaluj.ps1 | iex"
+   ```
+
+   Zmiana zasad wykonywania skryptów (`Set-ExecutionPolicy`) nie jest potrzebna.
+
    Skrypt instaluje uv (jeśli go nie ma) i najnowszą wersję SkerimAI, a potem wykonuje `skerimai konfiguruj`, czyli:
    - wpisuje hook `SessionEnd` do `~\.claude\settings.json`,
    - w tym samym pliku wydłuża do 60 s czas, przez jaki Claude Code czeka na start serwera MCP (`env.MCP_TIMEOUT`;
      domyślne 30 s tuż po włączeniu komputera bywa za mało – sesja rusza wtedy bez narzędzi SkerimAI),
-   - rejestruje serwer MCP `skerimai` w Claude Code (zakres użytkownika), w Codex (`~\.codex\config.toml`)
-     i w OpenCode,
-   - dopisuje wskazówkę o archiwum do `~\.claude\CLAUDE.md` i `~\.codex\AGENTS.md`,
+   - rejestruje serwer MCP `skerimai` w Claude Code (zakres użytkownika), w Codex (`~\.codex\config.toml`),
+     w OpenCode i w Antigravity (`~\.gemini\config\mcp_config.json`, IDE oraz profile Antigravity w T3 Code),
+   - dopisuje wskazówkę o archiwum do `~\.claude\CLAUDE.md`, `~\.codex\AGENTS.md` i `~\.gemini\GEMINI.md`,
    - rejestruje powiadomienia Windows,
    - dodaje autostart ikony w zasobniku i od razu ją uruchamia.
 
@@ -320,7 +328,7 @@ Te same możliwości są dostępne w terminalu. Pomoc: `skerimai --help`, `skeri
 | `skerimai konfiguruj` | wpisuje / naprawia całą konfigurację; `--usun` – usuwa ją |
 | `skerimai instaluj` | instalacja / aktualizacja kopii używanej: najnowsze wydanie z GitHuba (`--wersja X.Y.Z` – wskazane), z kopii rozwojowej – bieżący commit |
 
-Źródła (`--zrodlo`): `claude_code`, `codex`, `cursor`, `opencode`.
+Źródła (`--zrodlo`): `claude_code`, `codex`, `cursor`, `opencode`, `antigravity`.
 
 Przykłady:
 

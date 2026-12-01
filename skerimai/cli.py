@@ -188,7 +188,7 @@ def _konfiguruj_program(program: Program, usun: bool, sciezki) -> None:
     elif not usun:
         _uruchom_ikone(program, sciezki)
     if any(w.stan in ZMIANY for w in wyniki):
-        print("Zmiany zadziałają po ponownym uruchomieniu Claude Code i Codex.")
+        print("Zmiany zadziałają po ponownym uruchomieniu aplikacji AI (Claude Code, Codex, OpenCode, Antigravity).")
     if usun:
         print(f"Archiwum zostaje w {sciezki.katalog}.")
     if any(w.stan == BLAD for w in wyniki):
@@ -241,7 +241,7 @@ def _instaluj(args, sciezki) -> None:
         zasobnik.zakoncz(sciezki)
     commit = f", commit {program.commit[:7]}" if program.commit else ""
     print(f"Zainstalowano SkerimAI {program.wersja}{commit} – {program.skrypty}")
-    print("Nowa wersja zadziała w nowych sesjach Claude Code i Codex.")
+    print("Nowa wersja zadziała w nowych sesjach aplikacji AI (Claude Code, Codex, OpenCode, Antigravity).")
     _konfiguruj_program(program, False, sciezki)
 
 

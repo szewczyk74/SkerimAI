@@ -40,6 +40,7 @@ from urllib.request import Request, url2pathname, urlopen
 
 from . import powiadomienie, zasobnik
 from .adaptery import ADAPTERY, Adapter
+from .adaptery.kreion_kartridz import katalog_kartridza
 from .baza import polacz
 from .dziennik import ostatni_wpis
 from .konfiguracja import Sciezki
@@ -114,6 +115,32 @@ class Miejsca:
     def config_opencode(self) -> Path:
         jsonc = self.opencode / "opencode.jsonc"
         return jsonc if jsonc.is_file() else self.opencode / "opencode.json"
+
+    @property
+    def gemini(self) -> Path:
+        return self.dom / ".gemini"
+
+    @property
+    def gemini_md(self) -> Path:
+        return self.gemini / "GEMINI.md"
+
+    def pliki_mcp_antigravity(self) -> list[Path]:
+        """Pliki `mcp_config.json` dla zainstalowanych wariantów Antigravity (App/CLI, IDE oraz profile T3 Code)."""
+        pliki: list[Path] = []
+        if any((self.gemini / nazwa).is_dir() for nazwa in ("config", "antigravity", "antigravity-cli")):
+            pliki.append(self.gemini / "config" / "mcp_config.json")
+        if (self.gemini / "antigravity-ide").is_dir():
+            pliki.append(self.gemini / "antigravity-ide" / "mcp_config.json")
+        t3 = self.dom / ".t3" / "userdata" / "providers" / "antigravity"
+        if t3.is_dir():
+            for profil in sorted(t3.iterdir()):
+                if profil.is_dir() and ((profil / "config").is_dir() or (profil / "antigravity-acp").is_dir()):
+                    pliki.append(profil / "config" / "mcp_config.json")
+        return pliki
+
+    @property
+    def ma_antigravity(self) -> bool:
+        return bool(self.pliki_mcp_antigravity())
 
     def krotko(self, plik: Path) -> str:
         return "~\\" + str(plik.relative_to(self.dom))
@@ -209,12 +236,26 @@ Wykonaj = Callable[[list[str]], subprocess.CompletedProcess]
 def wykonaj(polecenie: list[str]) -> subprocess.CompletedProcess:
     """Uruchamia CLI aplikacji; shutil.which, bo `claude` to skrypt npm `claude.cmd`. Bez okna konsoli – ikona
     w zasobniku nie ma konsoli, a uv czy git uruchomione z niej dostawałyby własne, migające okno."""
-    program = shutil.which(polecenie[0])
+    program = shutil.which(polecenie[0]) or (_codex_z_aplikacji() if polecenie[0] == "codex" else None)
     if program is None:
         raise FileNotFoundError(polecenie[0])
     opcje = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     return subprocess.run([program, *polecenie[1:]], stdin=subprocess.DEVNULL, capture_output=True,
                           encoding="utf-8", errors="replace", timeout=120, **opcje)
+
+
+def _codex_z_aplikacji() -> str | None:
+    """CLI z aplikacji Codex na Windows – bez osobnego `codex` w PATH tylko ono zapisuje ~\\.codex\\config.toml:
+    `%LOCALAPPDATA%\\OpenAI\\Codex\\bin\\<skrót wersji>\\codex.exe`, po aktualizacji aplikacji najnowszy folder."""
+    lokalne = os.environ.get("LOCALAPPDATA")
+    if not lokalne:
+        return None
+    try:
+        programy = sorted((Path(lokalne) / "OpenAI" / "Codex" / "bin").glob("*/codex.exe"),
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    return str(programy[0]) if programy else None
 
 
 def zainstalowany_program(wykonaj: Wykonaj = wykonaj) -> Program | None:
@@ -445,7 +486,7 @@ def _opis_zajetych(zajete: list[str]) -> str:
     zamknij_okno = "zamknij okna SkerimAI (pamięć, stan, kopia)"
     if not reszta:
         return f"Okno SkerimAI jest otwarte – {zamknij_okno} i spróbuj ponownie."
-    return (f"Zainstalowana kopia działa ({', '.join(reszta)}) – zamknij sesje Claude Code i Codex (serwer MCP; "
+    return (f"Zainstalowana kopia działa ({', '.join(reszta)}) – zamknij sesje Claude Code, Codex i Antigravity (serwer MCP; "
             "usługę OpenCode zatrzymaj: opencode service stop; aplikację Claude zakończ z jej ikony w zasobniku – zamknięte okno zostawia sesje)"
             f"{', ' + zamknij_okno if okno else ''} i poczekaj na koniec archiwizacji po sesji, potem spróbuj ponownie. "
             "Windows nie pozwala podmienić działającego programu, a przerwana instalacja zostawiłaby kopię bez części "
@@ -469,7 +510,7 @@ def konfiguruj(miejsca: Miejsca, program: Program, usun: bool = False, wykonaj: 
         if brakujace:
             raise FileNotFoundError(f"Brak {', '.join(brakujace)} – najpierw zainstaluj pakiet (skerimai instaluj).")
     blok = None if usun else tekst_wskazowki(program)
-    claude, codex = miejsca.claude.is_dir(), miejsca.codex.is_dir()
+    claude, codex, antigravity = miejsca.claude.is_dir(), miejsca.codex.is_dir(), miejsca.ma_antigravity
     return [
         _hook_claude(miejsca, program, usun) if claude else _brak("Hook SessionEnd w Claude Code", "Claude Code"),
         _czas_mcp(miejsca, usun) if claude else _brak(NAZWA_CZASU_MCP, "Claude Code"),
@@ -484,8 +525,10 @@ def konfiguruj(miejsca: Miejsca, program: Program, usun: bool = False, wykonaj: 
             usun_polecenie=["codex", "mcp", "remove", SERWER],
         ) if codex else _brak("Serwer MCP w Codex", "Codex"),
         _mcp_opencode(miejsca, program, usun) if miejsca.opencode.is_dir() else _brak(NAZWA_MCP_OPENCODE, "OpenCode"),
+        _mcp_antigravity(miejsca, program, usun) if antigravity else _brak(NAZWA_MCP_ANTIGRAVITY, "Antigravity"),
         _wskazowka(miejsca, miejsca.claude_md, blok) if claude else _brak("Wskazówka w CLAUDE.md", "Claude Code"),
         _wskazowka(miejsca, miejsca.agents_md, blok) if codex else _brak("Wskazówka w AGENTS.md", "Codex"),
+        _wskazowka(miejsca, miejsca.gemini_md, blok) if antigravity else _brak("Wskazówka w GEMINI.md", "Antigravity"),
         _powiadomienia(usun),
         _autostart(program, usun),
     ]
@@ -634,6 +677,78 @@ def _mcp_opencode(miejsca: Miejsca, program: Program, usun: bool) -> Wynik:
     return Wynik(NAZWA_MCP_OPENCODE, stan)
 
 
+NAZWA_MCP_ANTIGRAVITY = "Serwer MCP w Antigravity"
+
+
+def _wpis_antigravity(ustawienia: dict) -> dict | None:
+    serwery = ustawienia.get("mcpServers")
+    serwer = serwery.get(SERWER) if isinstance(serwery, dict) else None
+    return serwer if isinstance(serwer, dict) else None
+
+
+def _mcp_antigravity(miejsca: Miejsca, program: Program, usun: bool) -> Wynik:
+    pliki = miejsca.pliki_mcp_antigravity()
+    stany: list[str] = []
+    bledy: list[str] = []
+    for plik in pliki:
+        try:
+            ustawienia = _wczytaj_json_lub_pusty(plik)
+        except ValueError as blad:
+            bledy.append(f"nieczytelny {miejsca.krotko(plik)} ({blad}) – nic nie zmieniono")
+            continue
+        obecny = _wpis_antigravity(ustawienia)
+        if usun:
+            if obecny is None:
+                stany.append("brak")
+                continue
+            serwery = ustawienia["mcpServers"]
+            del serwery[SERWER]
+            if not serwery:
+                del ustawienia["mcpServers"]
+            stan = "usunięto"
+        else:
+            if _zgodny(obecny, program):
+                stany.append("bez zmian")
+                continue
+            ustawienia.setdefault("mcpServers", {})[SERWER] = {"command": str(program.serwer_mcp)}
+            stan = "zaktualizowano" if obecny is not None else "dodano"
+        _zapisz(plik, json.dumps(ustawienia, indent=2, ensure_ascii=False) + "\n")
+        stany.append(stan)
+    if bledy:
+        return Wynik(NAZWA_MCP_ANTIGRAVITY, BLAD, "; ".join(bledy))
+    if usun:
+        stan = "usunięto" if "usunięto" in stany else "brak"
+    elif "zaktualizowano" in stany:
+        stan = "zaktualizowano"
+    elif "dodano" in stany:
+        stan = "dodano"
+    else:
+        stan = "bez zmian"
+    opis = f"{liczba(len(pliki), 'plik', 'pliki', 'plików')} konfiguracji" if len(pliki) > 1 else ""
+    return Wynik(NAZWA_MCP_ANTIGRAVITY, stan, opis)
+
+
+def _sprawdz_antigravity(miejsca: Miejsca, program: Program) -> Wynik:
+    pliki = miejsca.pliki_mcp_antigravity()
+    problemy: list[str] = []
+    for plik in pliki:
+        try:
+            serwer = _wpis_antigravity(_wczytaj_json_lub_pusty(plik))
+        except ValueError as blad:
+            problemy.append(f"nieczytelny {miejsca.krotko(plik)}: {blad}")
+            continue
+        if serwer is None:
+            problemy.append(f"brak w {miejsca.krotko(plik)}")
+        elif not _zgodny(serwer, program):
+            problemy.append(
+                f"{miejsca.krotko(plik)} wskazuje na {serwer.get('command')}, a SkerimAI działa z {program.serwer_mcp}"
+            )
+    if problemy:
+        return Wynik(NAZWA_MCP_ANTIGRAVITY, BLAD, f"{'; '.join(problemy)} – {_NAPRAW}")
+    opis = f"{liczba(len(pliki), 'plik', 'pliki', 'plików')} konfiguracji" if len(pliki) > 1 else ""
+    return Wynik(NAZWA_MCP_ANTIGRAVITY, OK, opis)
+
+
 def _zgodny(serwer: dict | None, program: Program) -> bool:
     return serwer is not None and _ta_sama(serwer.get("command", ""), program.serwer_mcp) and not serwer.get("args")
 
@@ -750,7 +865,7 @@ def sprawdz(miejsca: Miejsca, program: Program, sciezki: Sciezki, adaptery: list
             wykonaj: Wykonaj = wykonaj, najnowsza: Callable[[], str | None] | None = None) -> list[Wynik]:
     """`najnowsza`: najnowsza wersja z GitHuba – domyślnie sprawdzana raz na dobę (`najnowsza_wersja`)."""
     adaptery = adaptery if adaptery is not None else [klasa() for klasa in ADAPTERY.values()]
-    claude, codex = miejsca.claude.is_dir(), miejsca.codex.is_dir()
+    claude, codex, antigravity = miejsca.claude.is_dir(), miejsca.codex.is_dir(), miejsca.ma_antigravity
     blok = tekst_wskazowki(program)
     sesje = _policz_sesje(adaptery)
     return [
@@ -764,9 +879,12 @@ def sprawdz(miejsca: Miejsca, program: Program, sciezki: Sciezki, adaptery: list
         if codex else Wynik("Serwer MCP w Codex", INFO, "brak Codex"),
         _sprawdz_serwer(NAZWA_MCP_OPENCODE, lambda: _wpis_opencode(_wczytaj_json(miejsca.config_opencode)), program)
         if miejsca.opencode.is_dir() else Wynik(NAZWA_MCP_OPENCODE, INFO, "brak OpenCode"),
+        _sprawdz_antigravity(miejsca, program)
+        if antigravity else Wynik(NAZWA_MCP_ANTIGRAVITY, INFO, "brak Antigravity"),
         _sprawdz_kreion(program, sciezki),
         _sprawdz_wskazowke(miejsca, miejsca.claude_md, blok) if claude else Wynik("Wskazówka w CLAUDE.md", INFO, "brak Claude Code"),
         _sprawdz_wskazowke(miejsca, miejsca.agents_md, blok) if codex else Wynik("Wskazówka w AGENTS.md", INFO, "brak Codex"),
+        _sprawdz_wskazowke(miejsca, miejsca.gemini_md, blok) if antigravity else Wynik("Wskazówka w GEMINI.md", INFO, "brak Antigravity"),
         _sprawdz_powiadomienia(),
         _sprawdz_zasobnik(program, sciezki),
         _sprawdz_archiwum(sciezki, None if any(isinstance(n, OSError) for _, n in sesje) else sum(n for _, n in sesje)),
@@ -1009,6 +1127,8 @@ def _sprawdz_kreion(program: Program, sciezki: Sciezki) -> Wynik:
     try:
         czas = datetime.strptime(sciezki.polaczenie_kreion.read_text(encoding="utf-8").strip(), "%Y-%m-%dT%H:%M:%S%z")
     except (OSError, ValueError):
+        if not katalog_kartridza().is_dir():
+            return Wynik(nazwa, INFO, "brak KreionAI")
         return Wynik(nazwa, INFO, f"jeszcze się nie łączył; wpis do dodania w KreionAI: {program.serwer_mcp} --klient kreion")
     return Wynik(nazwa, INFO, f"ostatnie połączenie {czas.astimezone():%Y-%m-%d %H:%M}")
 
@@ -1081,6 +1201,19 @@ def _wczytaj_json(plik: Path) -> dict:
     if not plik.is_file():
         return {}
     dane = json.loads(plik.read_bytes().decode("utf-8-sig"))
+    if not isinstance(dane, dict):
+        raise ValueError("oczekiwano obiektu JSON")
+    return dane
+
+
+def _wczytaj_json_lub_pusty(plik: Path) -> dict:
+    """Jak `_wczytaj_json`, ale 0-bajtowy / pusty plik traktuje jak `{}` (Antigravity tworzy puste `mcp_config.json`)."""
+    if not plik.is_file():
+        return {}
+    tekst = plik.read_bytes().decode("utf-8-sig")
+    if not tekst.strip():
+        return {}
+    dane = json.loads(tekst)
     if not isinstance(dane, dict):
         raise ValueError("oczekiwano obiektu JSON")
     return dane

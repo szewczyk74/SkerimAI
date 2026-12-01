@@ -168,7 +168,7 @@ class OknoStanu:
         self._zajmij(True)
         self.znak.configure(text="…", foreground=self.paleta.szary)
         self.tytul.configure(text="Sprawdzam…")
-        self.podtytul.configure(text="Instalacja, konfiguracja Claude Code, Codex i OpenCode, archiwum, źródła rozmów")
+        self.podtytul.configure(text="Instalacja, konfiguracja Claude Code, Codex, OpenCode i Antigravity, archiwum, źródła rozmów")
         self.praca.zlec(self.sprawdzaj, self._sprawdzono)
 
     def _sprawdzono(self, wyniki: list[Wynik] | Exception) -> None:

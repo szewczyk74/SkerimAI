@@ -65,7 +65,7 @@ ODSWIEZANIE_S = 30
 SPRAWDZANIE_S = 600
 ARCHIWIZACJA_S = 300
 PILNOWANIE_IKONY_S = 60
-ZRODLA_BEZ_HOOKA = ("codex", "kreion_kartridz", "kreion_silniki", "cursor", "opencode")
+ZRODLA_BEZ_HOOKA = ("codex", "kreion_kartridz", "kreion_silniki", "cursor", "opencode", "antigravity")
 SERWER_MCP = "skerimai-mcp.exe"
 # Ściąga ze zwrotami dla Claude Code i KreionAI – plik pakietu, więc jest w każdej zainstalowanej kopii.
 JAK_ROZMAWIAC = Path(__file__).with_name("jak_rozmawiac.txt")

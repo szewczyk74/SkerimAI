@@ -39,7 +39,7 @@ log = logging.getLogger("skerimai")
 
 INSTRUKCJE = """\
 SkerimAI to trwałe archiwum wszystkich wcześniejszych rozmów użytkownika z AI (pełna treść i załączniki),
-także tych, których nie ma już w kontekście ani w pamięci modelu: Claude Code, Codex, KreionAI, Cursor i OpenCode.
+także tych, których nie ma już w kontekście ani w pamięci modelu: Claude Code, Codex, KreionAI, Cursor, OpenCode i Antigravity.
 
 Użyj szukaj_w_historii, ZANIM odpowiesz z własnej wiedzy, gdy użytkownik:
 - nawiązuje do wcześniejszych rozmów („jak ustaliliśmy”, „wcześniej mówiłeś”, „pamiętasz…”),
@@ -69,7 +69,7 @@ _POMIJANE_DLA_KLIENTA = {KLIENT_KREION: ("kreion_kartridz",)}
 _DLUGOSC_ADRESU = 16
 
 INSTRUKCJE_KREION = """\
-SkerimAI to archiwum rozmów użytkownika z innymi agentami AI: Claude Code, Codex, Cursor i OpenCode (pełna treść
+SkerimAI to archiwum rozmów użytkownika z innymi agentami AI: Claude Code, Codex, Cursor, OpenCode i Antigravity (pełna treść
 i załączniki). To wiedza z zewnątrz, z pracy użytkownika poza KreionAI – nie Twoja pamięć ani kartridż.
 
 Najpierw szukaj we własnym kartridżu. SkerimAI użyj także, gdy użytkownik:

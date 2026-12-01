@@ -9,7 +9,9 @@
 
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         Write-Host "Instaluję uv: program, który pobiera Pythona i instaluje SkerimAI..."
-        Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
+        # Osobny proces z -ExecutionPolicy Bypass: instalator uv odmawia pracy przy domyślnej polityce
+        # Windows 11 (Restricted) i każe zmieniać ją na stałe. Bypass obowiązuje tylko w tym procesie.
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
         $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
         if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
             Write-Host "Nie udało się zainstalować uv, komunikat powyżej." -ForegroundColor Red

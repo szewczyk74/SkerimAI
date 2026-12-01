@@ -23,6 +23,7 @@ class Adapter(Protocol):
 
 
 def _rejestr() -> dict[str, type]:
+    from .antigravity import Antigravity
     from .claude_code import ClaudeCode
     from .codex import Codex
     from .cursor import Cursor
@@ -30,7 +31,7 @@ def _rejestr() -> dict[str, type]:
     from .kreion_silniki import KreionSilniki
     from .opencode import OpenCode
 
-    return {klasa.nazwa: klasa for klasa in (ClaudeCode, Codex, KreionKartridz, KreionSilniki, Cursor, OpenCode)}
+    return {klasa.nazwa: klasa for klasa in (ClaudeCode, Codex, KreionKartridz, KreionSilniki, Cursor, OpenCode, Antigravity)}
 
 
 ADAPTERY: dict[str, type] = _rejestr()
