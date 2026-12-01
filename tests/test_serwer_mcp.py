@@ -435,3 +435,32 @@ def test_bledna_data_to_blad_argumentu(serwer):
 
         assert wynik["isError"] is True
         assert "Błędny argument" in tekst(wynik) and "RRRR-MM-DD" in tekst(wynik)
+
+
+def test_trafienia_pogrupowane_pod_rozmowa(serwer):
+    # „instalacji” pada w dwóch wiadomościach tej samej rozmowy
+    wynik = tekst(wywolaj(serwer, "szukaj_w_historii", {"zapytanie": "instalacja"}))
+
+    assert wynik.count("- rozmowa ") == 1
+    assert wynik.count("Problem z NodeJsTools") == 1
+    linie = [l for l in wynik.splitlines() if l.startswith("  · wiadomość ")]
+    numery = [int(l.split()[2]) for l in linie]
+    assert len(numery) >= 2 and numery == sorted(numery)
+
+
+def test_fragment_zero_to_sam_indeks(serwer):
+    wynik = tekst(wywolaj(serwer, "szukaj_w_historii", {"zapytanie": "instalacja", "fragment": 0}))
+
+    assert wynik.count("\n") == 0
+    assert wynik.startswith("- rozmowa ") and "wiadomość 0 (użytkownik" in wynik and "; wiadomość " in wynik
+    assert "log instalacji" not in wynik
+
+
+def test_dlugosc_fragmentu(serwer):
+    krotki = tekst(wywolaj(serwer, "szukaj_w_historii", {"zapytanie": "NodeJsTools", "fragment": 20}))
+    domyslny = tekst(wywolaj(serwer, "szukaj_w_historii", {"zapytanie": "NodeJsTools"}))
+
+    fragmenty = [l.split("): ", 1)[1] for l in krotki.splitlines() if l.startswith("  · ")]
+    assert fragmenty and all(len(f.strip("…")) <= 20 for f in fragmenty)
+    assert len(domyslny) > len(krotki)
+    assert wywolaj(serwer, "szukaj_w_historii", {"zapytanie": "NodeJsTools", "fragment": 5000})["isError"]

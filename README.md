@@ -257,7 +257,10 @@ Bez zmian zostają:
 - pliki samych aplikacji (`~\.claude\projects`, `~\.codex\sessions`) – sekret trzeba usunąć także tam
   albo po prostu zmienić hasło / unieważnić klucz,
 - wcześniejsze kopie zapasowe archiwum,
-- pliki PDF i DOCX w załącznikach – wymazany jest tylko ich tekst w bazie; okno podaje ich nazwy,
+- pliki PDF i DOCX w załącznikach – wymazany jest tylko ich tekst w bazie; okno podaje ich nazwy.
+
+Hasło, które dopiero chcesz podać agentowi, lepiej od razu otoczyć znacznikiem – patrz
+[Fragmenty prywatne](#fragmenty-prywatne).
 
 ## Korzystanie w Claude Code i Codex
 
@@ -289,7 +292,7 @@ Agent korzysta z czterech narzędzi serwera `skerimai`:
 
 | Narzędzie | Do czego |
 |---|---|
-| `szukaj_w_historii` | wyszukiwanie w rozmowach i tekście załączonych dokumentów; rozumie polską odmianę i poprawia literówki |
+| `szukaj_w_historii` | wyszukiwanie w rozmowach i tekście załączonych dokumentów; rozumie polską odmianę i poprawia literówki. Trafienia pogrupowane według rozmów, z fragmentem do 160 znaków; `fragment=0` – sam spis rozmów i wiadomości, dłuższy (np. 600) – gdy fragment ma wystarczyć do odpowiedzi |
 | `lista_rozmow` | przegląd rozmów (źródło, projekt, zakres dat) |
 | `czytaj_rozmowe` | odczyt rozmowy stronami, bez zalewania kontekstu; `od=-10` – dziesięć ostatnich wiadomości |
 | `pobierz_zalacznik` | obraz do obejrzenia albo tekst dokumentu |
@@ -311,6 +314,25 @@ Projekt widać przy każdym trafieniu. Żeby zawęzić:
 - **filtrem** – „szukaj tylko w projekcie budzik”: agent poda `projekt`, a wyniki będą wyłącznie z rozmów
   o tej nazwie projektu; rozmowę z niewłaściwym projektem przenieś wtedy w oknie edycji. Wystarczy fragment
   nazwy, a wielkość liter i polskie znaki nie mają znaczenia („pszczola” znajdzie „Pszczoła”).
+
+### Fragmenty prywatne
+
+Tekst w znacznikach `<private>…</private>` albo `<prywatne>…</prywatne>` agent widzi normalnie, ale do archiwum
+nie trafia. W wiadomościach, tytule, wyszukiwaniu i surowej kopii sesji jest w tym miejscu `[prywatne]`:
+
+```
+Połącz się z bazą sklepu, hasło <private>Kurtyna77</private>, i sprawdź tabelę zamówień.
+```
+
+- Znacznik działa w każdej aplikacji (Claude Code, Codex, Cursor, OpenCode, Antigravity), także w wynikach
+  narzędzi zapisanych w surowej kopii. Wielkość liter nie ma znaczenia, fragment może mieć kilka linii.
+- Brak znacznika zamykającego ukrywa resztę wiadomości.
+- Znacznik w odwrotnych apostrofach (`` `<private>` ``) to zwykły tekst – tak można pisać *o* znacznikach.
+- SkerimAI nie wytnie treści, którą agent sam powtórzy w odpowiedzi bez znacznika. Plik aplikacji
+  (`~\.claude\projects`, `~\.codex\sessions`) i to, co trafiło do dostawcy modelu, zawierają pełny tekst.
+- Działa od wersji 0.2.7. Rozmowy zarchiwizowane wcześniej, w których znacznik już był, wczytaj od nowa:
+  `skerimai archiwizuj --pelne`. Rozmowę, której aplikacja już nie ma, popraw przez
+  [Wymaż sekret…](#wymazywanie-sekretów).
 
 ## Wiersz poleceń
 

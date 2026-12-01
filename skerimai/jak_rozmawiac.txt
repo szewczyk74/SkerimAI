@@ -41,6 +41,12 @@ W trakcie rozmowy
 Gdy agent odpowiada z samych plików
   „poszukaj w historii SkerimAI …”
 
+Hasło albo klucz, których nie chcesz w archiwum
+  „połącz się z bazą, hasło <private>…</private>”
+  Agent widzi hasło, SkerimAI zapisuje w tym miejscu [prywatne].
+  Działa też <prywatne>…</prywatne>. Bez znacznika zamykającego ukryta jest reszta
+  wiadomości. Treści, którą agent sam powtórzy, SkerimAI nie wytnie.
+
 
 KREIONAI
 ========

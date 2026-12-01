@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from . import dokumenty, sekrety
+from . import dokumenty, prywatne, sekrety
 from .adaptery import Adapter
-from .adaptery.wspolne import czytaj_bajty
+from .adaptery.wspolne import czytaj_bajty, tytul_z_pierwszej
 from .konfiguracja import Sciezki
 from .magazyn import Magazyn
 from .model import Rozmowa
@@ -82,7 +82,7 @@ def archiwizuj(
             if not pelne and all(znane.get(klucz) == stan for klucz, stan in stany.items()):
                 continue
             try:
-                rozmowa = adapter.wczytaj(sesja, pliki)
+                rozmowa = bez_prywatnych(adapter.wczytaj(sesja, pliki))
                 surowe = list(_surowe(adapter, sesja, pliki))
             except Exception:
                 _nieczytelna(adapter, sesja, raport)
@@ -106,6 +106,16 @@ def archiwizuj(
 def _nieczytelna(adapter: Adapter, sesja: str, raport: Raport) -> None:
     log.warning("Nie udało się odczytać sesji %s %s – pominięta", adapter.nazwa, sesja, exc_info=True)
     raport.nieczytelne += 1
+
+
+def bez_prywatnych(rozmowa: Rozmowa) -> Rozmowa:
+    """Rozmowa bez fragmentów `<private>…</private>` (patrz `prywatne`). Tytuł z pierwszej wiadomości liczony od
+    nowa z oczyszczonej treści – ucięty do 80 znaków mógłby skończyć się w środku znacznika („<priva…”)."""
+    z_pierwszej = rozmowa.tytul is not None and rozmowa.tytul == tytul_z_pierwszej(rozmowa)
+    for wiadomosc in rozmowa.wiadomosci:
+        wiadomosc.tekst = prywatne.tekst(wiadomosc.tekst)
+    rozmowa.tytul = tytul_z_pierwszej(rozmowa) if z_pierwszej else prywatne.tekst(rozmowa.tytul)
+    return rozmowa
 
 
 def surowa_kopia(sciezki: Sciezki, zrodlo: str, sesja: str) -> Path:
@@ -298,10 +308,11 @@ def _wymaz_w_pliku(plik: Path, wymazane: Sekrety) -> bool:
 
 
 def _zapisz_surowe(cel: Path, czesci: Iterable[bytes], wymazane: Sekrety) -> None:
-    """Pełna kopia transkrypcji (z wynikami narzędzi) – na wypadek skasowania źródła lub zmiany formatu."""
+    """Pełna kopia transkrypcji (z wynikami narzędzi) – na wypadek skasowania źródła lub zmiany formatu.
+    Bez fragmentów prywatnych i wymazanych sekretów."""
     cel.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = cel.with_suffix(".tmp")
     with gzip.open(tymczasowy, "wb") as wyjscie:
         for dane in czesci:
-            wyjscie.write(wymazane.bajty(dane))
+            wyjscie.write(wymazane.bajty(prywatne.bajty(dane)))
     os.replace(tymczasowy, cel)

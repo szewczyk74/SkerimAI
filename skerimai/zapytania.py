@@ -90,8 +90,9 @@ def _poczatek_dnia(dzien: date) -> str:
     return datetime.combine(dzien, time()).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def szukaj(polaczenie: sqlite3.Connection, zapytanie: str, filtry: Filtry | None = None, limit: int = 10) -> list[Trafienie]:
-    """Wszystkie słowa naraz (AND); gdy brak wyników – dowolne z nich (OR).
+def szukaj(polaczenie: sqlite3.Connection, zapytanie: str, filtry: Filtry | None = None, limit: int = 10,
+           dlugosc_fragmentu: int = _DLUGOSC_FRAGMENTU) -> list[Trafienie]:
+    """Wszystkie słowa naraz (AND); gdy brak wyników – dowolne z nich (OR). `dlugosc_fragmentu` 0 – bez fragmentów.
 
     Każde słowo pasuje przez rdzeń (odmiana), przez początek słowa albo przez poprawkę literówki.
     Przeszukuje wiadomości i tekst załączonych dokumentów.
@@ -122,7 +123,7 @@ def szukaj(polaczenie: sqlite3.Connection, zapytanie: str, filtry: Filtry | None
     szukane_we_fragmencie = tokeny + poprawki
     rdzenie = [mapa[x] for x in tokeny]
     for t in trafienia:
-        t.fragment = _fragment(t.fragment, szukane_we_fragmencie, rdzenie)
+        t.fragment = _fragment(t.fragment, szukane_we_fragmencie, rdzenie, dlugosc_fragmentu)
     return trafienia
 
 
@@ -239,14 +240,16 @@ def _polacz_wyniki(wiadomosci: list, dokumenty: list, limit: int) -> list:
     return sorted([*pewne, *reszta], key=lambda w: w["wynik"])
 
 
-def _fragment(tekst: str, tokeny: list[str], rdzenie: list[str]) -> str:
-    """Wycinek tekstu wokół pierwszego trafionego słowa."""
+def _fragment(tekst: str, tokeny: list[str], rdzenie: list[str], dlugosc: int = _DLUGOSC_FRAGMENTU) -> str:
+    """Wycinek tekstu wokół pierwszego trafionego słowa (słowo w 1/3 wycinka)."""
+    if dlugosc <= 0:
+        return ""
     plaski = bez_ogonkow(tekst)
     szukane = [bez_ogonkow(t) for t in tokeny] + [bez_ogonkow(r)[: max(_MIN_PREFIKS, len(r) - 2)] for r in rdzenie]
     pozycje = [p for p in (plaski.find(s) for s in szukane if s) if p >= 0]
     srodek = min(pozycje) if pozycje else 0
-    start = max(0, srodek - _DLUGOSC_FRAGMENTU // 3)
-    koniec = min(len(tekst), start + _DLUGOSC_FRAGMENTU)
+    start = max(0, srodek - dlugosc // 3)
+    koniec = min(len(tekst), start + dlugosc)
     wycinek = " ".join(tekst[start:koniec].split())
     return ("…" if start > 0 else "") + wycinek + ("…" if koniec < len(tekst) else "")
 

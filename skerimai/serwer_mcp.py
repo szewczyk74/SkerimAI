@@ -109,6 +109,13 @@ _OPIS_ZRODLA = (
     f"rozmów ({', '.join(sorted(ZRODLA_POMOCNICZE))}) – te same rozmowy są w kreion_kartridz."
 )
 _OPIS_POMIN = "Źródła do pominięcia, gdy nie wskazano jednego źródła (lista nazw jak w zrodlo)"
+# Pomiar na 206 prawdziwych wyszukiwaniach (01.12.2026): w połowie agent odpowiada z samych fragmentów, bez
+# czytaj_rozmowe, więc sam indeks jako domyślny wyszedłby drożej. 160 znaków (dawniej 240) i nagłówek rozmowy raz
+# – wynik ~31% krótszy. Agent może wybrać sam: 0 – tylko gdzie, więcej – gdy fragment ma wystarczyć do odpowiedzi.
+_DLUGOSC_FRAGMENTU = 160
+_MAKS_FRAGMENTU = 1500
+_OPIS_FRAGMENTU = ("Długość fragmentu w znakach. 0 – sam indeks (która rozmowa i wiadomość), gdy i tak doczytasz "
+                   "rozmowę; więcej (np. 600), gdy fragment ma wystarczyć do odpowiedzi bez czytaj_rozmowe")
 _UKRYTA_WIADOMOSC = "[wiadomość ukryta przez użytkownika]"
 _TYLKO_ODCZYT = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
 _ROZSZERZENIA_OBRAZOW = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
@@ -381,8 +388,8 @@ def utworz_serwer(
 
     @serwer.narzedzie(
         "szukaj_w_historii",
-        "Szuka we wszystkich wcześniejszych rozmowach z AI. Zwraca fragmenty z datą, projektem,\n"
-        "numerem rozmowy i numerem wiadomości – do doczytania przez czytaj_rozmowe.",
+        "Szuka we wszystkich wcześniejszych rozmowach z AI. Zwraca trafienia pogrupowane według rozmów (numer,\n"
+        "projekt, tytuł), a pod każdą numer wiadomości, datę i fragment – do doczytania przez czytaj_rozmowe.",
         Parametr("zapytanie", "string", "Słowa kluczowe, najlepiej sformułowaniem użytkownika"),
         Parametr("projekt", "string", "Fragment nazwy projektu (katalogu), np. 'sklep'", None),
         Parametr("zrodlo", "string", _OPIS_ZRODLA, None),
@@ -390,23 +397,36 @@ def utworz_serwer(
         Parametr("do", "string", "Do daty RRRR-MM-DD (włącznie)", None),
         Parametr("limit", "integer", None, 10, minimum=1, maksimum=50),
         Parametr("pomin_zrodla", "lista", _OPIS_POMIN, None),
+        Parametr("fragment", "integer", _OPIS_FRAGMENTU, _DLUGOSC_FRAGMENTU, minimum=0, maksimum=_MAKS_FRAGMENTU),
     )
-    def szukaj_w_historii(zapytanie, projekt, zrodlo, od, do, limit, pomin_zrodla) -> str:
+    def szukaj_w_historii(zapytanie, projekt, zrodlo, od, do, limit, pomin_zrodla, fragment) -> str:
         warunki = filtry(zrodlo, projekt, od, do, pomin_zrodla)  # błędna data – zanim synchronizacja zajmie 15 s
         with archiwum() as polaczenie:
-            trafienia = szukaj(polaczenie, zapytanie, warunki, limit)
+            trafienia = szukaj(polaczenie, zapytanie, warunki, limit, fragment)
         if not trafienia:
             return "Brak wyników. Spróbuj innych słów albo bez filtrów."
-        linie = []
+        # Nagłówek rozmowy raz, pod nim jej trafienia po kolei – zwykle jest kilka trafień z jednej rozmowy.
+        # Rozmowy w kolejności swojego najlepszego trafienia.
+        rozmowy: dict[int, list] = {}
         for t in trafienia:
-            kto = "użytkownik" if t.rola == ROLA_UZYTKOWNIK else "AI"
-            dokument = f", w załączniku „{t.zalacznik or ''}” (sha256 {t.sha256[:16]})" if t.sha256 else ""
-            fragment = (ze_zrodlem(t.fragment, zalacznik=t.sha256[:_DLUGOSC_ADRESU]) if t.sha256
-                        else ze_zrodlem(t.fragment, **adres_wiadomosci(t.zrodlo, t.sesja, t.lp, t.ts)))
-            linie.append(
-                f"- rozmowa {t.rozmowa_id}, wiadomość {t.lp} ({kto}, {czas_lokalny(t.ts)}, "
-                f"{t.zrodlo}, projekt {t.projekt or '—'}, „{t.tytul or ''}”){dokument}:\n  {fragment}"
-            )
+            rozmowy.setdefault(t.rozmowa_id, []).append(t)
+        linie = []
+        for rozmowa_id, jej in rozmowy.items():
+            naglowek = f"- rozmowa {rozmowa_id} ({jej[0].zrodlo}, projekt {jej[0].projekt or '—'}, „{jej[0].tytul or ''}”)"
+            opisy = []
+            for t in sorted(jej, key=lambda t: t.lp):
+                kto = "użytkownik" if t.rola == ROLA_UZYTKOWNIK else "AI"
+                dokument = f", w załączniku „{t.zalacznik or ''}” (sha256 {t.sha256[:16]})" if t.sha256 else ""
+                opis = f"wiadomość {t.lp} ({kto}, {czas_lokalny(t.ts)}){dokument}"
+                if t.fragment:
+                    opis += ": " + (ze_zrodlem(t.fragment, zalacznik=t.sha256[:_DLUGOSC_ADRESU]) if t.sha256
+                                    else ze_zrodlem(t.fragment, **adres_wiadomosci(t.zrodlo, t.sesja, t.lp, t.ts)))
+                opisy.append(opis)
+            if fragment:
+                linie.append(naglowek + ":")
+                linie.extend(f"  · {opis}" for opis in opisy)
+            else:  # sam indeks – rozmowa w jednym wierszu
+                linie.append(f"{naglowek}: {'; '.join(opisy)}")
         return "\n".join(linie)
 
     @serwer.narzedzie(
