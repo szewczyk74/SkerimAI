@@ -11,6 +11,8 @@ import os
 import subprocess
 import sys
 import time
+from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from .blokada import blokada
@@ -32,8 +34,8 @@ def start_ikony() -> None:
 
 
 def start_okna_pamieci() -> None:
-    """Punkt wejścia `skerimai-pamiec` (okno edycji pamięci) – konsola jak przy ikonie. Z argumentami to okno stanu
-    albo postępu polecenia (`okno_stanu.py`) – ten sam program, bez osobnego pliku .exe w każdej kopii."""
+    """Punkt wejścia `skerimai-pamiec` (okno edycji pamięci) – konsola jak przy ikonie. Z argumentami to okno stanu,
+    postępu polecenia albo wyszukiwania (`okno_stanu.main`) – ten sam program, bez osobnego pliku .exe w każdej kopii."""
     schowaj_wlasna_konsole()
     if len(sys.argv) > 1:
         from .okno_stanu import main as okno_stanu
@@ -143,16 +145,178 @@ def autostart_wylaczony() -> bool:
     return isinstance(dane, bytes) and bool(dane) and dane[0] & 1 == 1
 
 
+# ---------------------------------------------------------------- skrót w menu Start
+
+# WScript.Shell przez Windows PowerShell 5.1 – bez dodatkowych pakietów; ścieżki przez zmienne środowiskowe
+# (polskie litery, spacje), cel skrótu na wyjściu jako bajty UTF-8.
+_SKRYPT_SKROTU = r"""$ErrorActionPreference = 'Stop'
+$skrot = (New-Object -ComObject WScript.Shell).CreateShortcut($env:SKERIMAI_SKROT)
+if ($env:SKERIMAI_CEL) {
+    $skrot.TargetPath = $env:SKERIMAI_CEL
+    $skrot.WorkingDirectory = Split-Path $env:SKERIMAI_CEL
+    $skrot.Description = 'SkerimAI - ikona w zasobniku'
+    $skrot.Save()
+} else {
+    $bajty = [System.Text.Encoding]::UTF8.GetBytes($skrot.TargetPath)
+    [Console]::OpenStandardOutput().Write($bajty, 0, $bajty.Length)
+}
+"""
+
+
+def _skrot_przez_powershell(skrot: Path, cel: Path | None) -> str:
+    from .powiadomienie import powershell
+
+    wynik = powershell(_SKRYPT_SKROTU, {"SKERIMAI_SKROT": str(skrot), "SKERIMAI_CEL": str(cel) if cel else ""})
+    if wynik.returncode:
+        raise OSError(wynik.stderr.decode("oem", "replace").strip()[:300] or f"PowerShell: kod {wynik.returncode}")
+    return wynik.stdout.decode("utf-8", "replace").strip()
+
+
+def cel_skrotu(skrot: Path) -> Path | None:
+    """Program, na który wskazuje skrót .lnk; None – skrótu nie ma."""
+    if not skrot.is_file():
+        return None
+    cel = _skrot_przez_powershell(skrot, None)
+    return Path(cel) if cel else None
+
+
+def utworz_skrot(skrot: Path, program: Path) -> None:
+    skrot.parent.mkdir(parents=True, exist_ok=True)
+    _skrot_przez_powershell(skrot, program)
+
+
 # ---------------------------------------------------------------- procesy
 
-def liczba_procesow(nazwa: str) -> int:
-    """Ile działa procesów o tej nazwie pliku, np. skerimai-mcp.exe – jeden na otwartą sesję Claude Code lub Codex."""
+@dataclass(frozen=True)
+class Proces:
+    pid: int
+    rodzic: int
+    nazwa: str
+
+
+# Aplikacje, które uruchamiają serwer MCP SkerimAI – po nazwie pliku procesu-przodka. Claude Code i aplikacja
+# Claude mają ten sam claude.exe. Pośrednicy (powłoki, node, uv) są pomijani przy szukaniu aplikacji.
+_APLIKACJE = {"claude.exe": "Claude", "codex.exe": "Codex", "agy.exe": "Antigravity", "antigravity.exe": "Antigravity",
+              "cursor.exe": "Cursor", "opencode.exe": "OpenCode"}
+_POSREDNICY = frozenset({"cmd.exe", "conhost.exe", "node.exe", "uv.exe", "uvx.exe", "python.exe", "pythonw.exe",
+                         "bun.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe"})
+_MAKS_PRZODKOW = 6
+
+
+def aplikacja_procesu(pid: int, procesy: dict[int, Proces]) -> str:
+    """Nazwa aplikacji, która uruchomiła proces: KreionAI, gdy jest wśród przodków (prowadzi silnik Claude Code),
+    potem najbliższa znana aplikacja, potem najbliższy przodek niebędący pośrednikiem."""
+    przodkowie, biezacy = [], procesy.get(pid)
+    while biezacy is not None and len(przodkowie) < _MAKS_PRZODKOW:
+        rodzic = procesy.get(biezacy.rodzic)
+        if rodzic is None or rodzic.pid in (p.pid for p in przodkowie) or rodzic.pid == pid:
+            break
+        przodkowie.append(rodzic)
+        biezacy = rodzic
+    nazwy = [p.nazwa.lower() for p in przodkowie]
+    if any("kreion" in n for n in nazwy):
+        return "KreionAI"
+    if znana := next((_APLIKACJE[n] for n in nazwy if n in _APLIKACJE), None):
+        return znana
+    inna = next((p.nazwa for p in przodkowie if p.nazwa.lower() not in _POSREDNICY), None)
+    return inna.removesuffix(".exe").removesuffix(".EXE") if inna else "nieznany program"
+
+
+def serwery_mcp(skrypty: Path | None = None, nazwa: str = "skerimai-mcp.exe") -> list[tuple[int, str]]:
+    """Działające serwery MCP SkerimAI: (pid, aplikacja, która go uruchomiła). Ze `skrypty` – tylko serwery tej
+    kopii (np. zainstalowanej; serwery kopii rozwojowej nie blokują jej aktualizacji). Ścieżki, której nie da się
+    odczytać, nie wyklucza – lepiej pokazać za dużo niż przepuścić serwer, który zablokuje instalację."""
+    procesy = {p.pid: p for p in lista_procesow()}
+    wynik = []
+    for proces in procesy.values():
+        if proces.nazwa.lower() != nazwa.lower():
+            continue
+        if skrypty is not None:
+            sciezka = sciezka_procesu(proces.pid)
+            if sciezka is not None and not _w_katalogu(sciezka, skrypty):
+                continue
+        wynik.append((proces.pid, aplikacja_procesu(proces.pid, procesy)))
+    return sorted(wynik)
+
+
+def _w_katalogu(plik: Path, katalog: Path) -> bool:
+    try:
+        return os.path.normcase(str(plik.resolve().parent)) == os.path.normcase(str(katalog.resolve()))
+    except OSError:
+        return True
+
+
+def opis_aplikacji(serwery: list[tuple[int, str]]) -> str:
+    """„Claude (2), Antigravity” – kolejność od największej liczby serwerów."""
+    ile = Counter(aplikacja for _, aplikacja in serwery)
+    return ", ".join(f"{a} ({n})" if n > 1 else a for a, n in sorted(ile.items(), key=lambda x: (-x[1], x[0])))
+
+
+def sciezka_procesu(pid: int) -> Path | None:
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                    ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    uchwyt = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not uchwyt:
+        return None
+    try:
+        bufor, dlugosc = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+        if not kernel32.QueryFullProcessImageNameW(uchwyt, 0, bufor, ctypes.byref(dlugosc)):
+            return None
+        return Path(bufor.value)
+    finally:
+        kernel32.CloseHandle(uchwyt)
+
+
+def zatrzymaj_procesy(pidy: list[int]) -> int:
+    """TerminateProcess – serwer MCP nie ma czego zapisywać (archiwum zapisuje archiwizacja, nie serwer).
+    Zwraca, ile procesów zatrzymano."""
     if os.name != "nt":
         return 0
     import ctypes
     from ctypes import wintypes
 
-    class Proces(ctypes.Structure):  # PROCESSENTRY32W
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    zatrzymane = 0
+    for pid in pidy:
+        uchwyt = kernel32.OpenProcess(0x0001 | 0x00100000, False, pid)  # PROCESS_TERMINATE | SYNCHRONIZE
+        if not uchwyt:
+            continue
+        try:
+            if kernel32.TerminateProcess(uchwyt, 1):
+                kernel32.WaitForSingleObject(uchwyt, 5000)
+                zatrzymane += 1
+        finally:
+            kernel32.CloseHandle(uchwyt)
+    return zatrzymane
+
+
+def liczba_procesow(nazwa: str) -> int:
+    """Ile działa procesów o tej nazwie pliku, np. skerimai-mcp.exe – jeden na otwartą sesję Claude Code lub Codex."""
+    return sum(p.nazwa.lower() == nazwa.lower() for p in lista_procesow())
+
+
+def lista_procesow() -> list[Proces]:
+    """Wszystkie procesy (pid, rodzic, nazwa pliku) z migawki Toolhelp – bez uprawnień administratora."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class Wpis(ctypes.Structure):  # PROCESSENTRY32W
         _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
                     ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
                     ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
@@ -162,18 +326,26 @@ def liczba_procesow(nazwa: str) -> int:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Proces)]
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Wpis)]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
     migawka = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if migawka in (None, wintypes.HANDLE(-1).value):
-        return 0
+        return []
     try:
-        wpis = Proces(dwSize=ctypes.sizeof(Proces))
-        ile, jest = 0, kernel32.Process32FirstW(migawka, ctypes.byref(wpis))
+        wpis = Wpis(dwSize=ctypes.sizeof(Wpis))
+        procesy, jest = [], kernel32.Process32FirstW(migawka, ctypes.byref(wpis))
         while jest:
-            ile += wpis.szExeFile.lower() == nazwa.lower()
+            procesy.append(Proces(wpis.th32ProcessID, wpis.th32ParentProcessID, wpis.szExeFile))
             jest = kernel32.Process32NextW(migawka, ctypes.byref(wpis))
-        return ile
+        return procesy
     finally:
         kernel32.CloseHandle(migawka)
+
+
+def zatrzymaj_serwery_mcp(skrypty: Path) -> str:
+    """Zatrzymuje serwery MCP kopii w `skrypty` (przed jej aktualizacją). Zwraca opis aplikacji, z których były,
+    np. „Claude (2), Antigravity”; pusty – nie było czego zatrzymać."""
+    serwery = serwery_mcp(skrypty)
+    zatrzymaj_procesy([pid for pid, _ in serwery])
+    return opis_aplikacji(serwery)

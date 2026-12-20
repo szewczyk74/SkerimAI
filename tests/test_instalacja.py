@@ -119,6 +119,7 @@ def test_konfiguruje_wszystko_na_czystym_komputerze(miejsca, program, cli):
         "Wskazówka w ~\\.gemini\\GEMINI.md": "dodano",
         "Powiadomienia Windows": "pominięto",  # SKERIMAI_POWIADOMIENIA=0 z conftest – testy nie ruszają rejestru
         "Autostart ikony w zasobniku": "dodano" if os.name == "nt" else "pominięto",  # klucz testowy z conftest
+        "Skrót SkerimAI w menu Start": "dodano" if os.name == "nt" else "pominięto",
     }
     ustawienia = json.loads(miejsca.ustawienia_claude.read_text(encoding="utf-8"))
     assert ustawienia["hooks"]["SessionEnd"] == [{"hooks": [
@@ -410,6 +411,36 @@ def test_autostart_tylko_dla_kopii_z_ikona(miejsca, program, cli, tmp_path):
     assert "skerimai-zasobnik.exe" in wyniki["Autostart ikony w zasobniku"].opis
     assert zasobnik.wpis_autostartu() is None
     assert stany(konfiguruj(miejsca, program, wykonaj=cli))["Autostart ikony w zasobniku"] == "dodano"
+
+
+@windows
+def test_skrot_w_menu_start(miejsca, program, cli, tmp_path):
+    skrot = miejsca.skrot_menu_start
+    assert stany(konfiguruj(miejsca, program, wykonaj=cli))["Skrót SkerimAI w menu Start"] == "dodano"
+    assert zasobnik.cel_skrotu(skrot) == program.zasobnik
+    assert stany(konfiguruj(miejsca, program, wykonaj=cli))["Skrót SkerimAI w menu Start"] == "bez zmian"
+
+    inna = Program(tmp_path / "inna" / "Scripts")
+    for plik in (inna.hook, inna.serwer_mcp, inna.zasobnik):
+        plik.parent.mkdir(parents=True, exist_ok=True)
+        plik.touch()
+    assert stany(konfiguruj(miejsca, inna, wykonaj=cli))["Skrót SkerimAI w menu Start"] == "zaktualizowano"
+    assert stany(konfiguruj(miejsca, inna, usun=True, wykonaj=cli))["Skrót SkerimAI w menu Start"] == "usunięto"
+    assert not skrot.exists()
+
+
+@windows
+def test_prawdziwy_skrot_lnk(tmp_path):
+    """Bez zamiennika z conftest: WScript.Shell zapisuje .lnk i odczytuje jego cel (polskie litery, spacje)."""
+    program = tmp_path / "Zażółć gęślą" / "skerimai-zasobnik.exe"
+    program.parent.mkdir()
+    program.touch()
+    skrot = tmp_path / "Menu Start" / "SkerimAI.lnk"
+    skrot.parent.mkdir()
+
+    zasobnik._skrot_przez_powershell(skrot, program)
+
+    assert skrot.is_file() and Path(zasobnik._skrot_przez_powershell(skrot, None)) == program
 
 
 @windows
@@ -1007,6 +1038,44 @@ def test_nie_zamyka_ikony_gdy_dziala_serwer_mcp(rozwojowa, uv, monkeypatch):
     with pytest.raises(BladInstalacji, match=r"\(python.exe, skerimai-mcp.exe\)"):
         instaluj(rozwojowa, wykonaj=uv, uv=uv.instaluj, zamknij_zasobnik=lambda: pytest.fail("zamknięta ikona"))
     assert len(uv.instalacje) == 1
+
+
+def test_zatrzymuje_serwery_mcp_zamiast_odmowy(rozwojowa, uv, monkeypatch):
+    """„Zainstaluj aktualizację mimo to”: serwery MCP zatrzymane, ikona zamknięta jak zwykle, potem instalacja."""
+    zainstaluj(rozwojowa, uv)
+    pracuje = [True]
+    monkeypatch.setattr(instalacja, "zajete_programy", lambda skrypty: (
+        ["python.exe", "pythonw.exe", "skerimai-mcp.exe", "skerimai-zasobnik.exe"] if pracuje[0] else []))
+    zatrzymane, komunikaty = [], []
+
+    def zatrzymaj(skrypty):
+        zatrzymane.append(skrypty)
+        pracuje[0] = False
+        return "Claude (2), Antigravity"
+
+    instaluj(rozwojowa, wykonaj=uv, uv=uv.instaluj, komunikat=komunikaty.append, zamknij_zasobnik=lambda: True,
+             zatrzymaj_serwery=zatrzymaj)
+
+    assert len(zatrzymane) == 1 and len(uv.instalacje) == 2
+    assert any("Zatrzymano serwery MCP SkerimAI: Claude (2), Antigravity" in k for k in komunikaty)
+
+
+def test_nie_zatrzymuje_serwerow_przy_otwartym_oknie_pamieci(rozwojowa, uv, monkeypatch):
+    zainstaluj(rozwojowa, uv)
+    monkeypatch.setattr(instalacja, "zajete_programy",
+                        lambda skrypty: ["python.exe", "skerimai-mcp.exe", "skerimai-pamiec.exe"])
+
+    with pytest.raises(BladInstalacji, match="zamknij okna"):
+        instaluj(rozwojowa, wykonaj=uv, uv=uv.instaluj, zatrzymaj_serwery=lambda s: pytest.fail("zatrzymane serwery"))
+
+
+def test_odmowa_podpowiada_zatrzymanie_serwerow(rozwojowa, uv, monkeypatch):
+    zainstaluj(rozwojowa, uv)
+    monkeypatch.setattr(instalacja, "zajete_programy", lambda skrypty: ["python.exe", "skerimai-mcp.exe"])
+    monkeypatch.setattr(instalacja.zasobnik, "serwery_mcp", lambda skrypty: [(1, "Antigravity")])
+
+    with pytest.raises(BladInstalacji, match="działają teraz w: Antigravity.*--zatrzymaj-serwery"):
+        instaluj(rozwojowa, wykonaj=uv, uv=uv.instaluj)
 
 
 def test_odmawia_przy_otwartym_oknie_pamieci(rozwojowa, uv, monkeypatch):

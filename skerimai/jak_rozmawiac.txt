@@ -76,4 +76,4 @@ Nie działa w ogóle?
 -------------------
 Ikona w zasobniku → Sprawdź stan. Wiersz „Serwer MCP w KreionAI” pokazuje ostatnie
 połączenie; w KreionAI można też poprosić: „wywołaj stan_archiwum ze SkerimAI”.
-Szczegóły: README.md, sekcja „Korzystanie w Claude Code, Codex i KreionAI”.
+Szczegóły: README.md, sekcja „Rozwiązywanie problemów”.

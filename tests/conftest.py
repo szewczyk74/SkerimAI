@@ -61,6 +61,22 @@ def autostart_w_kluczu_testowym(monkeypatch):
             pass
 
 
+@pytest.fixture(autouse=True)
+def skrot_bez_powershella(monkeypatch):
+    """Skrót w menu Start w testach to zwykły plik z celem (prawdziwy .lnk – osobny test), bez PowerShella."""
+    from skerimai import zasobnik
+
+    def cel_skrotu(skrot):
+        return Path(skrot.read_text(encoding="utf-8")) if skrot.is_file() else None
+
+    def utworz_skrot(skrot, program):
+        skrot.parent.mkdir(parents=True, exist_ok=True)
+        skrot.write_text(str(program), encoding="utf-8")
+
+    monkeypatch.setattr(zasobnik, "cel_skrotu", cel_skrotu)
+    monkeypatch.setattr(zasobnik, "utworz_skrot", utworz_skrot)
+
+
 def uzytkownik(tekst, ts, **dodatkowe):
     return {"type": "user", "timestamp": ts, "cwd": r"C:\Projekty\sklep.pl", "gitBranch": "main",
             "message": {"role": "user", "content": tekst}, **dodatkowe}

@@ -109,13 +109,19 @@ SkerimAI raz na dobę sprawdza, czy na GitHubie jest nowsza wersja. Gdy jest, ik
 kropkę, a jej menu – pozycję **Zainstaluj aktualizację**. Żeby nie czekać, wybierz w menu ikony
 **Sprawdź aktualizacje** – SkerimAI zapyta GitHuba od razu i w powiadomieniu napisze, co zrobić dalej.
 
-1. Zamknij wszystkie sesje Claude Code i Codex (ich serwery MCP blokują pliki programu; aplikację Claude zakończ
-   z jej ikony w zasobniku). Dopóki działają, pozycja w menu jest nieaktywna i podaje, ile sesji zostało.
-2. Wybierz **Zainstaluj aktualizację**. SkerimAI pobiera nową wersję i po chwili pokazuje
-   [okno z postępem](#okna-poleceń). Ikona zamyka się na czas instalacji i wraca sama.
+- Gdy żaden program nie korzysta z SkerimAI, w menu jest **Zainstaluj aktualizację**.
+- Gdy działają serwery MCP SkerimAI (otwarte sesje Claude Code, Codex, Antigravity, Cursor, OpenCode, KreionAI
+  albo aplikacja Claude w tle), menu pokazuje, w których programach, np. *serwery MCP SkerimAI działają w:
+  Claude (2), Antigravity*, i ma pozycję **Zainstaluj aktualizację mimo to**. Nie trzeba niczego zamykać:
+  SkerimAI zatrzyma swoje serwery MCP, a sesje działają dalej, tylko bez narzędzi SkerimAI. Wracają w nowych
+  sesjach; w otwartej sesji Claude Code: `/mcp` → `skerimai` → **Reconnect**.
+
+SkerimAI pobiera nową wersję i po chwili pokazuje [okno z postępem](#okna-poleceń). Ikona zamyka się na czas
+instalacji i wraca sama. Okna SkerimAI (pamięć, stan, kopia) trzeba przed aktualizacją zamknąć.
 
 To samo robi ponowne uruchomienie [skryptu instalacyjnego](#pierwsza-instalacja) – także wtedy, gdy ikona
-nie działa. Okna SkerimAI (pamięć, stan, kopia) trzeba przed aktualizacją zamknąć.
+nie działa; on też zatrzymuje serwery MCP SkerimAI. Z wiersza poleceń: `skerimai instaluj --zatrzymaj-serwery`
+(bez tej opcji `instaluj` odmawia, dopóki serwery działają, i podaje, w których programach).
 
 ## Ikona w zasobniku
 
@@ -125,6 +131,8 @@ Codex, Cursor i OpenCode, które nie mają własnego hooka. Zajmuje ok. 48 MB pa
 ### Uruchamianie
 
 - **Samo** – po zalogowaniu do Windows (autostart wpisuje `skerimai konfiguruj` i `skerimai instaluj`).
+- **Z menu Start** – skrót **SkerimAI** (zakłada go instalacja). Gdy ikona już działa, powiadomienie podpowie,
+  gdzie jej szukać.
 - **Od razu** – `skerimai zasobnik` (albo `skerimai konfiguruj`) uruchamia ikonę, jeśli nie działa.
 - **Ręcznie** – `%APPDATA%\uv\tools\skerimai\Scripts\skerimai-zasobnik.exe`
   (z kopii rozwojowej: `.venv\Scripts\skerimai-zasobnik.exe`).
@@ -159,6 +167,7 @@ Kropka i podpowiedź odświeżają się co 30 s, pełne sprawdzenie (jak `skerim
 | Pozycja | Działanie |
 |---|---|
 | *SkerimAI · N rozmów – w porządku / uwaga / błąd* | nagłówek ze stanem; pod nim do 5 problemów (klik – okno stanu) |
+| **Szukaj w historii…** | [okno wyszukiwania](#okno-wyszukiwania) – bez modelu AI, nie zużywa tokenów |
 | **Edytuj pamięć…** | okno [edycji pamięci](#edycja-pamięci): ukrywanie, tytuły, usuwanie, wymazywanie sekretów |
 | **Archiwizuj teraz** | archiwizuje wszystkie źródła; wynik w powiadomieniu |
 | **Sprawdź stan** | [okno stanu](#okno-stanu) (to samo robi **lewy klik** w ikonę) |
@@ -166,9 +175,25 @@ Kropka i podpowiedź odświeżają się co 30 s, pełne sprawdzenie (jak `skerim
 | **Więcej ▸ Kopia zapasowa…** | wybór folderu, potem [kopia archiwum](#kopia-zapasowa) w [oknie z postępem](#okna-poleceń) |
 | **Więcej ▸ Otwórz folder archiwum** | `%USERPROFILE%\.skerimai` w Eksploratorze |
 | **Więcej ▸ Otwórz dziennik** | `archiwizator.log` w Notatniku |
-| **Zainstaluj aktualizację** | tylko gdy jest nowsza wersja – patrz [Aktualizacja](#aktualizacja) |
+| **Zainstaluj aktualizację** (**… mimo to**) | tylko gdy jest nowsza wersja – patrz [Aktualizacja](#aktualizacja) |
 | **Sprawdź aktualizacje** | gdy nie ma znanej aktualizacji: sprawdza GitHuba od razu, wynik w powiadomieniu |
-| **Zakończ** | zamyka ikonę (do następnego logowania albo `skerimai konfiguruj`) |
+| **Zakończ** | zamyka ikonę – wraca po ponownym zalogowaniu albo ze skrótu **SkerimAI** w menu Start |
+
+### Okno wyszukiwania
+
+Okno **SkerimAI – szukaj** przeszukuje archiwum tak jak `szukaj_w_historii` u agenta i `skerimai szukaj`
+w konsoli: odmiana, literówki, tekst dokumentów, ukryte rozmowy i wiadomości pominięte. Działa bez modelu AI,
+więc nie zużywa tokenów. Można je też otworzyć poleceniem
+`%APPDATA%\uv\tools\skerimai\Scripts\skerimai-pamiec.exe --szukaj [słowa]`.
+
+- Pasek u góry: słowa (Enter szuka, Ctrl+F wraca do pola), **Źródło**, **Projekt** oraz **Od** / **Do**
+  (RRRR-MM-DD albo DD.MM.RRRR, włącznie).
+- Lista: do 50 najlepszych trafień – data, źródło, projekt, rozmowa, kto pisał i fragment (📎 – trafienie
+  w załączonym dokumencie).
+- Podgląd pod listą: wiadomość z trafieniem wyróżniona tłem, wokół niej kilka sąsiednich, szukane słowa
+  podświetlone także w odmianie. **◀ Wcześniejsze** / **Późniejsze ▶** dokładają po 10 wiadomości, **Cała
+  rozmowa** pokazuje wszystkie, a kliknięcie 📎 otwiera załącznik.
+- **Kopiuj** – pokazane wiadomości z nagłówkiem rozmowy, do wklejenia w rozmowę z AI.
 
 ### Okno stanu
 
@@ -425,7 +450,8 @@ ostatnia archiwizacja, źródła rozmów) ze znakiem ✓ / ! / ✗. Większość
 
 | Objaw | Co zrobić |
 |---|---|
-| `instaluj`: „Zainstalowana kopia działa (skerimai-mcp.exe)…” | zamknij wszystkie sesje Claude Code i Codex (aplikację Claude zakończ z jej ikony w zasobniku), zatrzymaj usługę OpenCode (`opencode service stop`), poczekaj kilka sekund, spróbuj ponownie |
+| `instaluj`: „Zainstalowana kopia działa (skerimai-mcp.exe)…” | komunikat podaje, w których programach działają serwery MCP; `skerimai instaluj --zatrzymaj-serwery` zatrzyma je sam (sesje działają dalej). Albo zamknij te programy (aplikację Claude z jej ikony w zasobniku, OpenCode: `opencode service stop`) i spróbuj ponownie |
+| brak ikony po **Zakończ** | menu Start → **SkerimAI** |
 | „brakujące załączniki” po archiwizacji | aplikacja skasowała plik, zanim SkerimAI go skopiował (zrzuty i pliki z `%TEMP%`) – nie do odzyskania. Gdy aktualizacja SkerimAI poprawia odczyt rozmów, zarchiwizuj dane źródło raz od nowa: `skerimai archiwizuj --pelne --zrodlo <źródło>` – zwykła archiwizacja wczytuje tylko rozmowy, które się zmieniły |
 | `instaluj`: „Okno SkerimAI jest otwarte…” | zamknij okna SkerimAI (pamięć, stan, kopia) i spróbuj ponownie |
 | `instaluj`: „To jest zainstalowana kopia…” | zaktualizuj z menu ikony albo ponownie [skryptem instalacyjnym](#pierwsza-instalacja); kopię z repozytorium – z kopii rozwojowej: `.venv\Scripts\skerimai.exe instaluj` |
@@ -446,7 +472,7 @@ Skany PDF (bez warstwy tekstu) nie trafiają do wyszukiwania – SkerimAI nie ro
 ## Odinstalowanie
 
 1. Zamknij sesje Claude Code i Codex.
-2. Usuń wpisy z konfiguracji (zamyka też ikonę i usuwa autostart):
+2. Usuń wpisy z konfiguracji (zamyka też ikonę, usuwa autostart i skrót w menu Start):
 
    ```powershell
    skerimai konfiguruj --usun

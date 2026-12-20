@@ -116,3 +116,45 @@ def test_liczy_procesy_po_nazwie_pliku(tmp_path):
             proces.kill()
             proces.wait()
     assert zasobnik.liczba_procesow(nazwa) == 0
+
+
+def test_aplikacja_procesu_po_przodkach():
+    P = zasobnik.Proces
+    procesy = {p.pid: p for p in [
+        P(1, 0, "explorer.exe"), P(2, 1, "claude.exe"), P(3, 2, "cmd.exe"), P(4, 3, "skerimai-mcp.exe"),
+        P(10, 1, "KreionAI.exe"), P(11, 10, "claude.exe"), P(12, 11, "skerimai-mcp.exe"),
+        P(20, 1, "agy.exe"), P(21, 20, "skerimai-mcp.exe"),
+        P(30, 1, "Nowy Edytor.exe"), P(31, 30, "node.exe"), P(32, 31, "skerimai-mcp.exe"),
+        P(40, 999, "skerimai-mcp.exe"),  # rodzic już zakończony
+    ]}
+
+    assert zasobnik.aplikacja_procesu(4, procesy) == "Claude"
+    assert zasobnik.aplikacja_procesu(12, procesy) == "KreionAI"
+    assert zasobnik.aplikacja_procesu(21, procesy) == "Antigravity"
+    assert zasobnik.aplikacja_procesu(32, procesy) == "Nowy Edytor"
+    assert zasobnik.aplikacja_procesu(40, procesy) == "nieznany program"
+
+
+def test_opis_aplikacji():
+    assert zasobnik.opis_aplikacji([(1, "Antigravity"), (2, "Claude"), (3, "Claude")]) == "Claude (2), Antigravity"
+    assert zasobnik.opis_aplikacji([]) == ""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="procesy Windows")
+def test_serwery_mcp_i_zatrzymanie(tmp_path):
+    """Udawany serwer (kopia ping.exe pod nazwą serwera): widać go tylko w jego katalogu, a zatrzymanie go kończy."""
+    import shutil
+    import subprocess
+
+    serwer = tmp_path / "Scripts" / "skerimai-mcp-test.exe"
+    serwer.parent.mkdir()
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "ping.exe", serwer)
+    proces = subprocess.Popen([str(serwer), "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    try:
+        [(pid, _)] = zasobnik.serwery_mcp(serwer.parent, nazwa=serwer.name)
+        assert pid == proces.pid
+        assert zasobnik.serwery_mcp(tmp_path, nazwa=serwer.name) == []  # inna kopia – nie ta
+        assert zasobnik.zatrzymaj_procesy([pid]) == 1
+        assert proces.wait(5) is not None
+    finally:
+        proces.kill()

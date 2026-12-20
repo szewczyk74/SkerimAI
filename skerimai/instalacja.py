@@ -121,6 +121,11 @@ class Miejsca:
         return self.dom / ".gemini"
 
     @property
+    def skrot_menu_start(self) -> Path:
+        """Skrót włączający ikonę w zasobniku – po „Zakończ” nie trzeba szukać programu ani polecenia."""
+        return self.dom / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "SkerimAI.lnk"
+
+    @property
     def gemini_md(self) -> Path:
         return self.gemini / "GEMINI.md"
 
@@ -401,16 +406,20 @@ def zajete_programy(skrypty: Path) -> list[str]:
 # Programy ikony w zasobniku i archiwizacji, którą ona zleca: ikonę da się zamknąć, serwerów MCP – nie.
 _PROGRAMY_ZASOBNIKA = frozenset({"skerimai-zasobnik.exe", "pythonw.exe"})
 _OKNO_PAMIECI = "skerimai-pamiec.exe"  # okno edycji pamięci – zamknąć może je tylko użytkownik (trwa edycja)
+_SERWER_MCP = "skerimai-mcp.exe"
 CZEKAJ_NA_ZWOLNIENIE_S = 60.0
 
 
 def instaluj(biezacy: Program, wykonaj: Wykonaj = wykonaj, uv: Callable[[list[str]], int] = _uv_na_konsoli,
              komunikat: Callable[[str], None] = print, zamknij_zasobnik: Callable[[], bool] | None = None,
-             wersja: str | None = None, pobierz: Callable[[str], str] = _pobierz) -> Program:
+             wersja: str | None = None, pobierz: Callable[[str], str] = _pobierz,
+             zatrzymaj_serwery: Callable[[Path], str] | None = None) -> Program:
     """Instaluje albo aktualizuje kopię używaną (`uv tool install`): z kopii rozwojowej – bieżący commit jej
     repozytorium, w pozostałych przypadkach i przy `wersja` – wydanie z GitHuba (bez `wersja` najnowsze).
     Zwraca zainstalowaną kopię; wpisów w konfiguracji nie zmienia – to robi `konfiguruj`.
-    `zamknij_zasobnik`: zamyka ikonę w zasobniku, gdy działa z zainstalowanej kopii (True – zamknięta)."""
+    `zamknij_zasobnik`: zamyka ikonę w zasobniku, gdy działa z zainstalowanej kopii (True – zamknięta).
+    `zatrzymaj_serwery`: zatrzymuje serwery MCP zainstalowanej kopii zamiast odmowy (zwraca opis aplikacji,
+    z których były) – sesje działają dalej, tylko bez narzędzi SkerimAI do ponownego połączenia."""
     kod = biezacy.kod if biezacy.kod is not None and (biezacy.kod / ".git").exists() else None
     if wersja is None and kod is None:
         try:
@@ -439,8 +448,14 @@ def instaluj(biezacy: Program, wykonaj: Wykonaj = wykonaj, uv: Callable[[list[st
                              f"{polecenie_instalacji(kod)}")
     zajete = zajete_programy(obecny.skrypty) if obecny else []
     inne = [p for p in zajete if p.lower() not in _PROGRAMY_ZASOBNIKA]
+    okno = any(p.lower() == _OKNO_PAMIECI for p in inne)  # trwa edycja – tego nie zamykamy za użytkownika
+    if inne and not okno and zatrzymaj_serwery is not None and _SERWER_MCP in (p.lower() for p in inne):
+        if opis := zatrzymaj_serwery(obecny.skrypty):
+            komunikat(f"Zatrzymano serwery MCP SkerimAI: {opis}. Sesje działają dalej; narzędzia SkerimAI wrócą "
+                      "w nowych sesjach (w otwartej sesji Claude Code: /mcp → skerimai → Reconnect).")
+        inne = _czekaj_na_zwolnienie(obecny.skrypty, pomin=_PROGRAMY_ZASOBNIKA)
     if inne:
-        raise BladInstalacji(_opis_zajetych(inne))
+        raise BladInstalacji(_opis_zajetych(inne, obecny.skrypty))
     if zajete:
         if zamknij_zasobnik is None or not zamknij_zasobnik():
             raise BladInstalacji("Ikona SkerimAI w zasobniku nie zamknęła się – zamknij ją (prawy klik → Zakończ) "
@@ -483,7 +498,7 @@ def instaluj(biezacy: Program, wykonaj: Wykonaj = wykonaj, uv: Callable[[list[st
     return nowy
 
 
-def _opis_zajetych(zajete: list[str]) -> str:
+def _opis_zajetych(zajete: list[str], skrypty: Path | None = None) -> str:
     okno = [p for p in zajete if p.lower() == _OKNO_PAMIECI]
     reszta = [p for p in zajete if p.lower() != _OKNO_PAMIECI]
     zamknij_okno = "zamknij okna SkerimAI (pamięć, stan, kopia)"
@@ -493,13 +508,28 @@ def _opis_zajetych(zajete: list[str]) -> str:
             "usługę OpenCode zatrzymaj: opencode service stop; aplikację Claude zakończ z jej ikony w zasobniku – zamknięte okno zostawia sesje)"
             f"{', ' + zamknij_okno if okno else ''} i poczekaj na koniec archiwizacji po sesji, potem spróbuj ponownie. "
             "Windows nie pozwala podmienić działającego programu, a przerwana instalacja zostawiłaby kopię bez części "
-            "pakietów.")
+            "pakietów." + _kto_ma_serwery(reszta, skrypty))
 
 
-def _czekaj_na_zwolnienie(skrypty: Path, czekaj_s: float = CZEKAJ_NA_ZWOLNIENIE_S) -> list[str]:
-    """Po zamknięciu ikony jej proces kończy się chwilę później, a archiwizacja, którą zleciła, może jeszcze trwać."""
+def _kto_ma_serwery(zajete: list[str], skrypty: Path | None) -> str:
+    if skrypty is None or _SERWER_MCP not in (p.lower() for p in zajete):
+        return ""
+    try:
+        aplikacje = zasobnik.opis_aplikacji(zasobnik.serwery_mcp(skrypty))
+    except OSError:
+        aplikacje = ""
+    skad = f" Serwery MCP SkerimAI działają teraz w: {aplikacje}." if aplikacje else ""
+    return (f"{skad} Bez zamykania programów: skerimai instaluj --zatrzymaj-serwery (albo w menu ikony: "
+            "Zainstaluj aktualizację mimo to) – sesje działają dalej, tylko bez narzędzi SkerimAI do ponownego połączenia.")
+
+
+def _czekaj_na_zwolnienie(skrypty: Path, czekaj_s: float = CZEKAJ_NA_ZWOLNIENIE_S,
+                          pomin: frozenset[str] = frozenset()) -> list[str]:
+    """Po zamknięciu ikony jej proces kończy się chwilę później, a archiwizacja, którą zleciła, może jeszcze trwać.
+    `pomin` – programy, na które tu nie czekamy (ikonę zamyka się osobno)."""
     koniec = time.monotonic() + czekaj_s
-    while (zajete := zajete_programy(skrypty)) and time.monotonic() < koniec:
+    while ((zajete := [p for p in zajete_programy(skrypty) if p.lower() not in pomin])
+           and time.monotonic() < koniec):
         time.sleep(0.5)
     return zajete
 
@@ -535,6 +565,7 @@ def konfiguruj(miejsca: Miejsca, program: Program, usun: bool = False, wykonaj: 
         _wskazowka(miejsca, miejsca.gemini_md, blok) if antigravity else _brak("Wskazówka w GEMINI.md", "Antigravity"),
         _powiadomienia(usun),
         _autostart(program, usun),
+        _skrot_menu_start(miejsca, program, usun),
     ]
 
 
@@ -907,6 +938,30 @@ def _autostart(program: Program, usun: bool) -> Wynik:
     return Wynik(nazwa, "zaktualizowano" if obecny else "dodano")
 
 
+NAZWA_SKROTU = "Skrót SkerimAI w menu Start"
+
+
+def _skrot_menu_start(miejsca: Miejsca, program: Program, usun: bool) -> Wynik:
+    if os.name != "nt":
+        return Wynik(NAZWA_SKROTU, "pominięto", "tylko w Windows")
+    skrot = miejsca.skrot_menu_start
+    try:
+        if usun:
+            if not skrot.exists():
+                return Wynik(NAZWA_SKROTU, "brak")
+            skrot.unlink()
+            return Wynik(NAZWA_SKROTU, "usunięto")
+        if not program.zasobnik.is_file():
+            return Wynik(NAZWA_SKROTU, "pominięto", f"brak {program.zasobnik.name} w tej kopii – zaktualizuj ją")
+        obecny = zasobnik.cel_skrotu(skrot)
+        if obecny is not None and _ta_sama(obecny, program.zasobnik):
+            return Wynik(NAZWA_SKROTU, "bez zmian")
+        zasobnik.utworz_skrot(skrot, program.zasobnik)
+    except (OSError, subprocess.SubprocessError) as blad:
+        return Wynik(NAZWA_SKROTU, BLAD, str(blad))
+    return Wynik(NAZWA_SKROTU, "zaktualizowano" if obecny else "dodano")
+
+
 # ---------------------------------------------------------------- diagnostyka
 
 def sprawdz(miejsca: Miejsca, program: Program, sciezki: Sciezki, adaptery: list[Adapter] | None = None,
@@ -969,7 +1024,7 @@ def _sprawdz_program(program: Program, wykonaj: Wykonaj, najnowsza: Callable[[],
         nowa = najnowsza() if program.kod is None else None  # kopia z wydania; z katalogu – bez sprawdzania
         if nowa and numer_wersji(nowa) > numer_wersji(program.wersja):
             return Wynik("Program", UWAGA, f"{opis}; jest nowsza wersja {nowa} – zaktualizuj z menu ikony "
-                                           "(Zainstaluj aktualizację) przy zamkniętych sesjach Claude Code i Codex")
+                                           "(Zainstaluj aktualizację)")
     return Wynik("Program", OK, opis)
 
 

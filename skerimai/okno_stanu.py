@@ -1,6 +1,7 @@
 """Okno „SkerimAI – stan” (menu ikony „Sprawdź stan”) i okno postępu polecenia (kopia zapasowa, aktualizacja,
 naprawa konfiguracji) – zamiast konsoli z `pause`. Uruchamiane jak okno pamięci, tym samym programem:
-`skerimai-pamiec --stan` i `skerimai-pamiec --polecenie TYTUŁ -- PROGRAM ARGUMENTY…`.
+`skerimai-pamiec --stan` i `skerimai-pamiec --polecenie TYTUŁ -- PROGRAM ARGUMENTY…`. Tu też wybór okna
+wyszukiwania (`skerimai-pamiec --szukaj [ZAPYTANIE]`, `okno_szukania.py`).
 """
 
 from __future__ import annotations
@@ -373,10 +374,16 @@ def main(argv: list[str]) -> None:
     tryb = parser.add_mutually_exclusive_group(required=True)
     tryb.add_argument("--stan", action="store_true")
     tryb.add_argument("--polecenie", metavar="TYTUŁ")
+    tryb.add_argument("--szukaj", nargs="?", const="", metavar="ZAPYTANIE")
     parser.add_argument("program", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if args.stan:
         uruchom_okno(TYTUL_STANU, OknoStanu)
+        return
+    if args.szukaj is not None:
+        from .okno_szukania import TYTUL_OKNA, OknoSzukania
+
+        uruchom_okno(TYTUL_OKNA, lambda okno, sciezki: OknoSzukania(okno, sciezki, args.szukaj))
         return
     polecenie = args.program[1:] if args.program[:1] == ["--"] else args.program
     if not polecenie:

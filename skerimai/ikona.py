@@ -82,9 +82,11 @@ class Stan:
     problemy: tuple[Wynik, ...] = ()
     aktualizacja: bool = False
     serwery: int = 0
+    aplikacje: str = ""  # „Claude (2), Antigravity” – kto trzyma serwery MCP
 
 
-def oblicz_stan(wpis: Wpis | None, wyniki: list[Wynik], serwery: int, rozmowy: int | None, teraz: datetime) -> Stan:
+def oblicz_stan(wpis: Wpis | None, wyniki: list[Wynik], serwery: int, rozmowy: int | None, teraz: datetime,
+                aplikacje: str = "") -> Stan:
     """Wynik ostatniej archiwizacji bierze ze świeżego wpisu dziennika, a nie z `sprawdz` sprzed kilku minut."""
     problemy = [w for w in wyniki if w.stan in (BLAD, UWAGA) and w.nazwa != NAZWA_DZIENNIKA]
     if wpis and wpis.poziom != "INFO":
@@ -105,6 +107,7 @@ def oblicz_stan(wpis: Wpis | None, wyniki: list[Wynik], serwery: int, rozmowy: i
         problemy=tuple(problemy),
         aktualizacja=any(w.nazwa == "Program" and w.stan == UWAGA for w in wyniki),
         serwery=serwery,
+        aplikacje=aplikacje,
     )
 
 
@@ -255,14 +258,14 @@ class Zasobnik:
         adaptery: list[Adapter] | None = None,
         zlec_archiwizacje: Callable[..., object] = hook.zlec_archiwizacje_zrodel,
         sprawdzaj: Callable[[], list[Wynik]] | None = None,
-        policz_serwery: Callable[[], int] = lambda: zasobnik.liczba_procesow(SERWER_MCP),
+        serwery_mcp: Callable[[], list[tuple[int, str]]] = lambda: zasobnik.serwery_mcp(nazwa=SERWER_MCP),
     ):
         self.sciezki = sciezki
         self.program = biezacy_program()  # jego skerimai.exe uruchamia menu – leży obok skerimai-zasobnik.exe
         self.adaptery = adaptery if adaptery is not None else [ADAPTERY[nazwa]() for nazwa in ZRODLA_BEZ_HOOKA]
         self.zlec_archiwizacje = zlec_archiwizacje
         self.sprawdzaj = sprawdzaj or (lambda: sprawdz(miejsca, program_docelowy(), sciezki))
-        self.policz_serwery = policz_serwery
+        self.serwery_mcp = serwery_mcp
         self.wyniki: list[Wynik] = []
         self.rozmowy: int | None = None
         self.odcisk: frozenset | None = None
@@ -290,8 +293,9 @@ class Zasobnik:
         return True
 
     def odswiez(self) -> None:
-        stan = oblicz_stan(ostatni_wpis(self.sciezki.dziennik), self.wyniki, self.policz_serwery(), self.rozmowy,
-                           datetime.now())
+        serwery = self.serwery_mcp()
+        stan = oblicz_stan(ostatni_wpis(self.sciezki.dziennik), self.wyniki, len(serwery), self.rozmowy,
+                           datetime.now(), zasobnik.opis_aplikacji(serwery))
         poprzedni, self.stan = self.stan, stan
         if self.ikona is not None and stan != poprzedni:
             if stan.kolor != poprzedni.kolor:
@@ -341,12 +345,18 @@ class Zasobnik:
     def archiwizuj_teraz(self) -> None:
         self.zlec_archiwizacje("zasobnik/na żądanie", list(ADAPTERY))
 
+    def szukaj(self) -> None:
+        self._okno_pamieci("--szukaj")
+
     def edytuj_pamiec(self) -> None:
+        self._okno_pamieci()
+
+    def _okno_pamieci(self, *argumenty: str) -> None:
         program = self.program.okno_pamieci
         if not program.is_file():
             powiadomienie.pokaz("Nie można otworzyć okna", f"Brak {program.name} w tej kopii – zainstaluj aktualizację.")
             return
-        zasobnik.uruchom(program)
+        zasobnik.uruchom(program, *argumenty)
 
     def kopia(self) -> None:
         folder = wybierz_folder("Folder na kopię archiwum SkerimAI")
@@ -364,20 +374,20 @@ class Zasobnik:
     def jak_rozmawiac(self) -> None:
         subprocess.Popen(["notepad.exe", str(JAK_ROZMAWIAC)])
 
-    def aktualizuj(self) -> None:
+    def aktualizuj(self, zatrzymaj_serwery: bool = False) -> None:
         """Z kopii rozwojowej albo z wydania na GitHubie – zainstalowana nie podmieni samej siebie. `instaluj`
-        zamknie tę ikonę i uruchomi nową."""
+        zamknie tę ikonę i uruchomi nową; z `zatrzymaj_serwery` zatrzyma też serwery MCP otwartych sesji."""
         program = program_docelowy()
         kod = program.kod
         if kod is None:
-            self._aktualizuj_z_wydania(program)
+            self._aktualizuj_z_wydania(program, zatrzymaj_serwery)
             return
         if not instalator(kod).is_file():
             powiadomienie.pokaz("Nie można zaktualizować", "Nie znaleziono kopii rozwojowej SkerimAI.")
             return
         # Okno z kopii rozwojowej – okno z kopii używanej zajmowałoby jej pliki, które instalacja podmienia.
         rozwojowa = Program(instalator(kod).parent)
-        polecenie = [str(instalator(kod)), "instaluj"]
+        polecenie = [str(instalator(kod)), "instaluj", *(["--zatrzymaj-serwery"] if zatrzymaj_serwery else [])]
         if not self._w_oknie(rozwojowa, "--polecenie", "SkerimAI – aktualizacja", "--", *polecenie):
             self._w_konsoli(polecenie, "SkerimAI – aktualizacja")
 
@@ -391,8 +401,8 @@ class Zasobnik:
         if self.stan.aktualizacja:
             nowa = f"SkerimAI {wersja}" if wersja else "Nowsza wersja SkerimAI"
             if self.stan.serwery:
-                dalej = (f"Zamknij {liczba(self.stan.serwery, 'sesję', 'sesje', 'sesji')} Claude Code i Codex "
-                         "(aplikację Claude zakończ z jej ikony), potem w menu ikony: Zainstaluj aktualizację.")
+                dalej = (f"Serwery MCP SkerimAI działają w: {self.stan.aplikacje}. W menu ikony: Zainstaluj "
+                         "aktualizację mimo to – sesje działają dalej, narzędzia SkerimAI wrócą po ponownym połączeniu.")
             else:
                 dalej = "W menu ikony wybierz: Zainstaluj aktualizację."
             powiadomienie.pokaz("Jest aktualizacja", f"{nowa}. {dalej}")
@@ -401,7 +411,7 @@ class Zasobnik:
         else:
             powiadomienie.pokaz("Brak aktualizacji", f"SkerimAI {program.wersja} to najnowsza wersja.")
 
-    def _aktualizuj_z_wydania(self, program: Program) -> None:
+    def _aktualizuj_z_wydania(self, program: Program, zatrzymaj_serwery: bool = False) -> None:
         """Okno postępu i instalacja z wydania uruchomione przez uv z jego pamięci podręcznej, czyli nowa wersja
         instaluje samą siebie. Pobranie i przygotowanie trwa chwilę, zanim okno się pokaże."""
         wersja = najnowsza_wersja(self.sciezki.wydanie)
@@ -412,11 +422,19 @@ class Zasobnik:
         if uv is None:
             powiadomienie.pokaz("Nie można zaktualizować", "Nie znaleziono programu uv.")
             return
-        aktualizacja = [uv, *polecenie_aktualizacji(wersja)[1:]]
+        aktualizacja = [uv, *polecenie_aktualizacji(wersja)[1:], *(["--zatrzymaj-serwery"] if zatrzymaj_serwery else [])]
         powiadomienie.pokaz("Pobieranie aktualizacji", f"SkerimAI {wersja} – okno instalacji pokaże się za chwilę.")
         subprocess.Popen([uv, *polecenie_wydania(wersja, "skerimai-pamiec")[1:], "--polecenie",
                           "SkerimAI – aktualizacja", "--", *aktualizacja],
                          stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def zakoncz_z_menu(self) -> None:
+        """„Zakończ” – dymek mówi, jak ikonę włączyć z powrotem (zamknięcie przez instalację nie pokazuje go)."""
+        # Dymek w osobnym wątku (PowerShell trwa ~1 s), nie demonie – proces czeka z wyjściem, aż się pokaże.
+        threading.Thread(target=powiadomienie.pokaz, name="skerimai-dymek", args=(
+            "Ikona SkerimAI zamknięta", "Archiwizacja po sesjach Claude Code działa dalej. Ikonę włączysz z menu "
+            "Start: SkerimAI – albo sama wróci po ponownym zalogowaniu.")).start()
+        self.zakoncz()
 
     def zakoncz(self) -> None:
         self._koniec.set()
@@ -433,6 +451,7 @@ class Zasobnik:
             yield pozycja(tekst_menu(f"{_ZNAKI[problem.stan]} {problem.nazwa}: {problem.opis}"),
                           self._w_tle(self.sprawdz_w_oknie))
         yield pystray.Menu.SEPARATOR
+        yield pozycja("Szukaj w historii…", self._w_tle(self.szukaj))
         yield pozycja("Edytuj pamięć…", self._w_tle(self.edytuj_pamiec))
         yield pozycja("Archiwizuj teraz", self._w_tle(self.archiwizuj_teraz))
         yield pozycja("Sprawdź stan", self._w_tle(self.sprawdz_w_oknie), default=True)
@@ -445,17 +464,16 @@ class Zasobnik:
         ))
         if stan.aktualizacja:
             if stan.serwery:
-                yield pozycja(f"Zainstaluj aktualizację – najpierw zamknij "
-                              f"{liczba(stan.serwery, 'sesję', 'sesje', 'sesji')} Claude Code i Codex", None,
+                yield pozycja(tekst_menu(f"Aktualizacja: serwery MCP SkerimAI działają w: {stan.aplikacje}"), None,
                               enabled=False)
-                yield pozycja("Aplikację Claude zakończ z jej ikony – zamknięte okno zostawia sesje", None,
-                              enabled=False)
+                yield pozycja("Zainstaluj aktualizację mimo to (zatrzyma serwery MCP)",
+                              self._w_tle(lambda: self.aktualizuj(zatrzymaj_serwery=True)))
             else:
                 yield pozycja("Zainstaluj aktualizację", self._w_tle(self.aktualizuj))
         else:
             yield pozycja("Sprawdź aktualizacje", self._w_tle(self.sprawdz_aktualizacje))
         yield pystray.Menu.SEPARATOR
-        yield pozycja("Zakończ", lambda: self.zakoncz())
+        yield pozycja("Zakończ", lambda: self.zakoncz_z_menu())
 
     # ------------------------------------------------------------ ikona
 
@@ -511,8 +529,9 @@ def main() -> None:
                                       encoding="utf-8")],
     )
     with blokada(sciezki.blokada_zasobnika, 0) as jedyna:
-        if not jedyna:
-            return  # ikona już działa
+        if not jedyna:  # np. skrót z menu Start przy działającej ikonie – Windows mógł ją schować obok zegara
+            powiadomienie.pokaz("SkerimAI już działa", "Ikona jest obok zegara – gdy jej nie widać, kliknij strzałkę ^.")
+            return
         sciezki.koniec_zasobnika.unlink(missing_ok=True)  # po przerwanym zamykaniu
         log.info("start z %s", biezacy_program().skrypty)
         ostry_obraz_na_ekranach_hidpi()  # mała ikona w rozmiarze dla bieżącego DPI, nie rozciągnięta 16 px

@@ -163,10 +163,15 @@ def test_odcisk_zrodla_z_jedna_baza_bierze_stan_rozmow(tmp_path):
     assert ikona.odcisk_zrodel([baza]) != po_wiadomosci
 
 
+def serwery_aplikacji(ile, aplikacje=("Claude", "Antigravity")):
+    """`ile` serwerów MCP: pierwszy z Antigravity, reszta z Claude – jak (pid, aplikacja) z zasobnik.serwery_mcp."""
+    return [(100 + i, aplikacje[1] if i == 0 else aplikacje[0]) for i in range(ile)]
+
+
 def zasobnik_testowy(sciezki, tmp_path, zrodlo, zlecenia, wyniki=(), serwery=0):
     return ikona.Zasobnik(sciezki, Miejsca(tmp_path / "dom"), adaptery=[zrodlo],
                           zlec_archiwizacje=lambda *a, **k: zlecenia.append((a, k)),
-                          sprawdzaj=lambda: list(wyniki), policz_serwery=lambda: serwery)
+                          sprawdzaj=lambda: list(wyniki), serwery_mcp=lambda: serwery_aplikacji(serwery))
 
 
 def test_archiwizuje_zrodla_bez_hooka_tylko_po_zmianie(sciezki, tmp_path, zrodlo):
@@ -205,7 +210,7 @@ def test_po_archiwizacji_sprawdza_stan_od_razu(sciezki, tmp_path, zrodlo):
         return [Wynik("Archiwum", BLAD, "brak bazy")] if len(sprawdzenia) == 1 else []
 
     zasobnik = ikona.Zasobnik(sciezki, Miejsca(tmp_path / "dom"), adaptery=[zrodlo], zlec_archiwizacje=lambda *a, **k: None,
-                              sprawdzaj=sprawdzaj, policz_serwery=lambda: 0)
+                              sprawdzaj=sprawdzaj, serwery_mcp=lambda: [])
 
     assert zasobnik.krok(0) and zasobnik.stan.kolor == ikona.CZERWONY
     assert zasobnik.krok(ikona.ODSWIEZANIE_S) and len(sprawdzenia) == 1  # dziennik pusty – archiwizacja trwa
@@ -271,7 +276,7 @@ def test_menu_pokazuje_problemy_i_aktualizacje(sciezki, tmp_path, zrodlo):
 
     w_porzadku = teksty([], 0)
     assert w_porzadku[0] == ("SkerimAI – w porządku", False)  # bez archiwum – bez liczby rozmów
-    assert [t for t, _ in w_porzadku[1:]] == ["Edytuj pamięć…", "Archiwizuj teraz", "Sprawdź stan", "Więcej",
+    assert [t for t, _ in w_porzadku[1:]] == ["Szukaj w historii…", "Edytuj pamięć…", "Archiwizuj teraz", "Sprawdź stan", "Więcej",
                                         "Sprawdź aktualizacje", "Zakończ"]
     zasobnik = zasobnik_testowy(sciezki, tmp_path, zrodlo, [], [], 0)
     zasobnik.rozmowy = 5
@@ -283,8 +288,10 @@ def test_menu_pokazuje_problemy_i_aktualizacje(sciezki, tmp_path, zrodlo):
     aktualizacja = [Wynik("Program", UWAGA, "nowszy commit & zmiany")]
     assert ("! Program: nowszy commit && zmiany", True) in teksty(aktualizacja, 0)
     assert ("Zainstaluj aktualizację", True) in teksty(aktualizacja, 0)
-    assert ("Zainstaluj aktualizację – najpierw zamknij 2 sesje Claude Code i Codex", False) in teksty(aktualizacja, 2)
-    assert ("Aplikację Claude zakończ z jej ikony – zamknięte okno zostawia sesje", False) in teksty(aktualizacja, 2)
+    z_serwerami = teksty(aktualizacja, 3)
+    assert ("Aktualizacja: serwery MCP SkerimAI działają w: Claude (2), Antigravity", False) in z_serwerami
+    assert ("Zainstaluj aktualizację mimo to (zatrzyma serwery MCP)", True) in z_serwerami
+    assert ("Zainstaluj aktualizację", True) not in z_serwerami
     assert "Sprawdź aktualizacje" not in [t for t, _ in teksty(aktualizacja, 0)]
 
 
@@ -303,7 +310,7 @@ def test_sprawdz_aktualizacje_od_razu(sciezki, tmp_path, zrodlo, monkeypatch):
     wyniki, serwery = [], [0]
     zasobnik = ikona.Zasobnik(sciezki, Miejsca(tmp_path / "dom"), adaptery=[zrodlo],
                               zlec_archiwizacje=lambda *a, **k: None, sprawdzaj=lambda: list(wyniki),
-                              policz_serwery=lambda: serwery[0])
+                              serwery_mcp=lambda: serwery_aplikacji(serwery[0]))
 
     zasobnik.sprawdz_aktualizacje()
     assert wymuszone == [True]
@@ -321,7 +328,8 @@ def test_sprawdz_aktualizacje_od_razu(sciezki, tmp_path, zrodlo, monkeypatch):
 
     serwery[0] = 1
     zasobnik.sprawdz_aktualizacje()
-    assert powiadomienia[-1][1].startswith("SkerimAI 0.3.0. Zamknij 1 sesję Claude Code i Codex")
+    assert powiadomienia[-1][1].startswith("SkerimAI 0.3.0. Serwery MCP SkerimAI działają w: Antigravity. "
+                                          "W menu ikony: Zainstaluj aktualizację mimo to")
 
 
 def test_aktualizacja_z_wydania_uruchamia_nowa_wersje_przez_uv(sciezki, tmp_path, zrodlo, monkeypatch):
@@ -347,3 +355,7 @@ def test_aktualizacja_z_wydania_uruchamia_nowa_wersje_przez_uv(sciezki, tmp_path
     assert uruchomione == [[*z_wydania, "skerimai-pamiec", "--polecenie", "SkerimAI – aktualizacja", "--",
                             *z_wydania, "skerimai", "instaluj", "--wersja", "0.3.0"]]
     assert powiadomienia[-1] == "Pobieranie aktualizacji"
+
+    uruchomione.clear()
+    zasobnik.aktualizuj(zatrzymaj_serwery=True)  # „mimo to” – instalacja zatrzyma serwery MCP otwartych sesji
+    assert uruchomione[0][-5:] == ["skerimai", "instaluj", "--wersja", "0.3.0", "--zatrzymaj-serwery"]

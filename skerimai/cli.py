@@ -232,7 +232,8 @@ def _instaluj(args, sciezki) -> None:
         return zasobnik.zakoncz(sciezki)
 
     try:
-        program = instaluj(biezacy_program(), zamknij_zasobnik=zamknij_zasobnik, wersja=args.wersja)
+        program = instaluj(biezacy_program(), zamknij_zasobnik=zamknij_zasobnik, wersja=args.wersja,
+                           zatrzymaj_serwery=zasobnik.zatrzymaj_serwery_mcp if args.zatrzymaj_serwery else None)
     except BladInstalacji as blad:
         if zamknieta:  # ikona nie może zniknąć przez nieudaną aktualizację
             _uruchom_ikone(program_docelowy(), sciezki)
@@ -298,6 +299,9 @@ def main(argv: list[str] | None = None) -> None:
     p = polecenia.add_parser("instaluj", help="zainstaluj lub zaktualizuj kopię używaną (uv tool): z kopii rozwojowej"
                                               " bieżący commit, poza nią najnowsze wydanie z GitHuba; przy zamkniętych sesjach")
     p.add_argument("--wersja", help="wydanie z GitHuba, np. 0.2.0 (także z kopii rozwojowej)")
+    p.add_argument("--zatrzymaj-serwery", action="store_true",
+                   help="zatrzymaj serwery MCP zainstalowanej kopii zamiast czekać na zamknięcie sesji "
+                        "(sesje działają dalej, narzędzia SkerimAI wracają po ponownym połączeniu)")
     p.set_defaults(funkcja=_instaluj, bez_bazy=True)
 
     p = polecenia.add_parser("konfiguruj", help="wpisz SkerimAI do Claude Code i Codex (hook, serwer MCP, wskazówki)")
