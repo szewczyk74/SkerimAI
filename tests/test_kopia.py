@@ -32,7 +32,7 @@ def test_kopia_jest_pelnym_archiwum(archiwum, tmp_path):
         assert szukaj(polaczenie, "NodeJsTools")
     finally:
         polaczenie.close()
-    assert (kopia.surowe / "claude_code" / "sesja-1.jsonl.gz").is_file()
+    assert (kopia.surowe / "claude_code" / "sesja-1.jsonl.zst").is_file()
     assert wynik.pliki == len([p for p in wynik.katalog.rglob("*") if p.is_file()])
 
 

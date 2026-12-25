@@ -1,6 +1,6 @@
-import gzip
 import json
 
+from skerimai import surowe
 from skerimai import prywatne
 from skerimai.adaptery.claude_code import ClaudeCode
 from skerimai.archiwizator import archiwizuj
@@ -77,7 +77,7 @@ def test_archiwum_nie_zawiera_fragmentu_prywatnego(tmp_path, sciezki, polaczenie
     assert "Kurtyna77" not in tytul and "[prywatne]" in tytul
     assert szukaj(polaczenie, "Kurtyna77", Filtry()) == []
     assert szukaj(polaczenie, "zamówień", Filtry())
-    kopia = gzip.decompress((sciezki.surowe / "claude_code" / "sesja-p.jsonl.gz").read_bytes())
+    kopia = surowe.czytaj(sciezki.surowe / "claude_code" / "sesja-p.jsonl.zst")
     assert b"Kurtyna77" not in kopia
     for wiersz in kopia.splitlines():
         json.loads(wiersz)

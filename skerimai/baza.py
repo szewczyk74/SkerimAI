@@ -10,6 +10,7 @@ from .tekst import bez_ogonkow, do_indeksu
 # Wersja zawartości indeksów FTS5; przy zmianie sposobu indeksowania podnieść i dopisać przeliczenie
 # w _przelicz_indeks. 1: „ł” zapisane jako „l”.
 WERSJA_INDEKSU = 1
+INDEKSY = ("fts_wiadomosci", "fts_zalaczniki")
 
 SCHEMAT = """
 CREATE TABLE IF NOT EXISTS rozmowy (
@@ -108,6 +109,12 @@ CREATE TABLE IF NOT EXISTS stan_zrodel (
     rozmiar   INTEGER NOT NULL,
     mtime_ns  INTEGER NOT NULL
 );
+
+-- okresowe porządki (porzadki.py): kiedy ostatnio
+CREATE TABLE IF NOT EXISTS porzadki (
+    nazwa  TEXT PRIMARY KEY,
+    kiedy  TEXT NOT NULL
+) WITHOUT ROWID;
 """
 
 # Kolumny dodane po założeniu pierwszych baz – starsze bazy dostają je przy otwarciu.
@@ -150,7 +157,7 @@ def _przelicz_indeks(polaczenie: sqlite3.Connection) -> None:
     polaczenie.execute("BEGIN IMMEDIATE")
     try:
         if _wersja(polaczenie) < 1:  # „ł” → „l” (tekst.do_indeksu)
-            for tabela in ("fts_wiadomosci", "fts_zalaczniki"):
+            for tabela in INDEKSY:
                 polaczenie.execute(
                     f"""UPDATE {tabela} SET rdzenie = do_indeksu(rdzenie), tekst = do_indeksu(tekst)
                         WHERE instr(rdzenie, 'ł') OR instr(tekst, 'ł') OR instr(tekst, 'Ł')"""

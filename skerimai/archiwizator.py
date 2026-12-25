@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import logging
 import os
@@ -13,6 +12,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import dokumenty, prywatne, sekrety
+from . import surowe as surowe_kopie
 from .adaptery import Adapter
 from .adaptery.wspolne import czytaj_bajty, tytul_z_pierwszej
 from .konfiguracja import Sciezki
@@ -89,7 +89,7 @@ def archiwizuj(
                 continue
             # Kopia przed stanem źródła: gdy jej zapis się nie uda, sesja zostaje „zmieniona” i wróci w następnym
             # przebiegu – inaczej kopia zostałaby nieaktualna, aż do kolejnej zmiany źródła.
-            _zapisz_surowe(surowa_kopia(sciezki, adapter.nazwa, sesja), surowe, wymazane)
+            _zapisz_surowe(surowe_kopie.sciezka(sciezki, adapter.nazwa, sesja), surowe, wymazane)
             with polaczenie:
                 _zapisz_rozmowe(polaczenie, rozmowa, magazyn, rdzenie, raport, wymazane)
                 polaczenie.executemany(
@@ -116,10 +116,6 @@ def bez_prywatnych(rozmowa: Rozmowa) -> Rozmowa:
         wiadomosc.tekst = prywatne.tekst(wiadomosc.tekst)
     rozmowa.tytul = tytul_z_pierwszej(rozmowa) if z_pierwszej else prywatne.tekst(rozmowa.tytul)
     return rozmowa
-
-
-def surowa_kopia(sciezki: Sciezki, zrodlo: str, sesja: str) -> Path:
-    return sciezki.surowe / zrodlo / f"{sesja}.jsonl.gz"
 
 
 def skrot_sesji(zrodlo: str, sesja: str) -> str:
@@ -310,9 +306,4 @@ def _wymaz_w_pliku(plik: Path, wymazane: Sekrety) -> bool:
 def _zapisz_surowe(cel: Path, czesci: Iterable[bytes], wymazane: Sekrety) -> None:
     """Pełna kopia transkrypcji (z wynikami narzędzi) – na wypadek skasowania źródła lub zmiany formatu.
     Bez fragmentów prywatnych i wymazanych sekretów."""
-    cel.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = cel.with_suffix(".tmp")
-    with gzip.open(tymczasowy, "wb") as wyjscie:
-        for dane in czesci:
-            wyjscie.write(wymazane.bajty(prywatne.bajty(dane)))
-    os.replace(tymczasowy, cel)
+    surowe_kopie.zapisz(cel, b"".join(wymazane.bajty(prywatne.bajty(dane)) for dane in czesci))

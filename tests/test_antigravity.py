@@ -1,4 +1,3 @@
-import gzip
 import json
 import sqlite3
 from contextlib import closing
@@ -6,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from skerimai import surowe
 from skerimai.adaptery.antigravity import Antigravity, _sciezka_z_uri
 from skerimai.archiwizator import archiwizuj
 from skerimai.model import ROLA_ASYSTENT, ROLA_UZYTKOWNIK
@@ -190,7 +190,7 @@ def test_archiwizacja_i_wyszukiwanie(katalogi_antigravity, sciezki, polaczenie):
     assert {r.projekt for r in lista_rozmow(polaczenie)} == {"SkerimAI", "png"}
     trafienia = szukaj(polaczenie, "integrację", Filtry(zrodlo="antigravity"))
     assert trafienia and all(t.tytul == "Dodaj integrację z Antigravity" for t in trafienia)
-    surowa = gzip.decompress((sciezki.surowe / "antigravity" / f"{SESJA_GLOWNA}.jsonl.gz").read_bytes()).decode("utf-8")
+    surowa = surowe.czytaj(sciezki.surowe / "antigravity" / f"{SESJA_GLOWNA}.jsonl.zst").decode("utf-8")
     assert "tajne przemyślenia modelu" in surowa and "wynik narzędzia z sekretem" in surowa
 
     assert archiwizuj(polaczenie, sciezki, [adapter]).zaktualizowane == 0

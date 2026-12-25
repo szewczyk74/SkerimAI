@@ -371,6 +371,7 @@ Te same możliwości są dostępne w terminalu. Pomoc: `skerimai --help`, `skeri
 | `skerimai zalacznik <sha>` | ścieżka załącznika po początku skrótu SHA-256; `--tekst` – także wyciągnięty tekst |
 | `skerimai stat` | statystyki archiwum |
 | `skerimai archiwizuj` | archiwizacja teraz; `--zrodlo` – tylko wybrane, `--pelne` – wszystko od nowa |
+| `skerimai porzadkuj` | scala indeks wyszukiwania i przepakowuje starsze surowe kopie na zstd; ikona robi to sama raz na tydzień |
 | `skerimai kopia <folder>` | [kopia zapasowa](#kopia-zapasowa) |
 | `skerimai sprawdz` | stan instalacji, konfiguracji, ikony i archiwum |
 | `skerimai zasobnik` | uruchamia ikonę w zasobniku, jeśli nie działa; `--restart` – zamyka ją i uruchamia od nowa |
@@ -415,7 +416,7 @@ Wszystko w `%USERPROFILE%\.skerimai` (albo w folderze z `SKERIMAI_DIR`):
 | Plik / folder | Zawartość |
 |---|---|
 | `skerimai.db` | baza z rozmowami i indeksem wyszukiwania |
-| `surowe\` | oryginalne pliki sesji (`.jsonl.gz`) – z wynikami narzędzi |
+| `surowe\` | oryginalne pliki sesji (`.jsonl.zst`, z wersji do 0.2.8 `.jsonl.gz`) – z wynikami narzędzi |
 | `zalaczniki\` | załączniki, każdy plik zapisany raz |
 | `archiwizator.log` | dziennik archiwizacji w tle |
 | `zasobnik.log` | błędy samej ikony w zasobniku i okien SkerimAI |

@@ -1,4 +1,3 @@
-import gzip
 import json
 import sqlite3
 from contextlib import closing
@@ -6,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from skerimai import surowe
 from skerimai.adaptery.cursor import Cursor
 from skerimai.archiwizator import archiwizuj
 from skerimai.model import ROLA_ASYSTENT, ROLA_UZYTKOWNIK
@@ -123,7 +123,7 @@ def test_archiwizacja(cursor, sciezki, polaczenie):
     assert {r.projekt for r in lista_rozmow(polaczenie)} == {"sklep.pl", "hr", "Szachy"}
     trafienia = szukaj(polaczenie, "pole ceny", Filtry(zrodlo="cursor"))
     assert trafienia and trafienia[0].tytul == "Pole ceny w kontrakcie"
-    surowa = gzip.decompress((sciezki.surowe / "cursor" / f"{MAPA}.jsonl.gz").read_bytes()).decode("utf-8")
+    surowa = surowe.czytaj(sciezki.surowe / "cursor" / f"{MAPA}.jsonl.zst").decode("utf-8")
     assert "read_file" in surowa and "myślę o kontrakcie" in surowa  # pełna kopia, także narzędzia
 
     assert archiwizuj(polaczenie, sciezki, [Cursor(cursor)]).zaktualizowane == 0

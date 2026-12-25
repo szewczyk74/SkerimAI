@@ -1,8 +1,8 @@
-import gzip
 import json
 
 import pytest
 
+from skerimai import surowe
 from skerimai import edycja, sekrety
 from skerimai.adaptery.claude_code import ClaudeCode
 from skerimai.adaptery.kreion_kartridz import KreionKartridz
@@ -183,7 +183,7 @@ def test_serwer_mcp_nie_pokazuje_ukrytych(archiwum, projekty, sciezki):
 def test_usuniecie_na_stale(archiwum, projekty, sciezki):
     sklep = numer(archiwum, "sklep.pl")
     pliki = [sciezki.zalaczniki / w[0] for w in archiwum.execute("SELECT sciezka FROM zalaczniki")]
-    surowa = sciezki.surowe / "claude_code" / "sesja-1.jsonl.gz"
+    surowa = sciezki.surowe / "claude_code" / "sesja-1.jsonl.zst"
     assert surowa.is_file() and len(pliki) == 2
 
     assert edycja.usun_rozmowy(archiwum, sciezki, [sklep]) == 1
@@ -255,7 +255,7 @@ def test_wymazanie_sekretu(sesja_z_sekretem, sciezki, polaczenie):
     assert not polaczenie.execute("SELECT 1 FROM rdzenie WHERE slowo = 'abcd1234xyz'").fetchone()  # przed szukaj()
     assert szukaj(polaczenie, "ABCD1234xyz", Filtry(ukryte=True)) == []
     assert szukaj(polaczenie, "zapisałem")  # reszta wiadomości dalej w indeksie
-    surowa = gzip.decompress((sciezki.surowe / "claude_code" / "sesja-3.jsonl.gz").read_bytes())
+    surowa = surowe.czytaj(sciezki.surowe / "claude_code" / "sesja-3.jsonl.zst")
     assert SEKRET.encode() not in surowa and b'API_KEY=\\"[wymazano]\\"' in surowa
     assert SEKRET.encode() not in zawartosc_bazy(sciezki)
 
@@ -267,7 +267,7 @@ def test_wymazany_sekret_nie_wraca_z_pliku_aplikacji(sesja_z_sekretem, sciezki, 
     archiwizuj(polaczenie, sciezki, [ClaudeCode(sesja_z_sekretem)], pelne=True)
 
     assert szukaj(polaczenie, "ABCD1234xyz", Filtry(ukryte=True)) == []
-    assert SEKRET.encode() not in gzip.decompress((sciezki.surowe / "claude_code" / "sesja-3.jsonl.gz").read_bytes())
+    assert SEKRET.encode() not in surowe.czytaj(sciezki.surowe / "claude_code" / "sesja-3.jsonl.zst")
     assert SEKRET.encode() not in zawartosc_bazy(sciezki)
     assert polaczenie.execute("SELECT count(*) FROM sekrety").fetchone()[0] == 1
 

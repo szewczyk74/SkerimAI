@@ -1,9 +1,9 @@
-import gzip
 import json
 import os
 
 import pytest
 
+from skerimai import surowe
 from skerimai import archiwizator, edycja
 from skerimai.adaptery.claude_code import ClaudeCode
 from skerimai.archiwizator import archiwizuj
@@ -23,9 +23,9 @@ def test_archiwizuje_rozmowy_i_zalaczniki(projekty, sciezki, polaczenie):
 def test_zachowuje_surowa_kopie(projekty, sciezki, polaczenie):
     archiwizuj(polaczenie, sciezki, [ClaudeCode(projekty)])
 
-    kopia = sciezki.surowe / "claude_code" / "sesja-1.jsonl.gz"
+    kopia = sciezki.surowe / "claude_code" / "sesja-1.jsonl.zst"
     zrodlo = projekty / "C--Projekty-sklep-pl" / "sesja-1.jsonl"
-    assert gzip.decompress(kopia.read_bytes()) == zrodlo.read_bytes()
+    assert surowe.czytaj(kopia) == zrodlo.read_bytes()
 
 
 def test_surowa_kopia_skompresowanej_sesji_codex_jest_rozpakowana(sciezki, polaczenie, tmp_path):
@@ -42,8 +42,8 @@ def test_surowa_kopia_skompresowanej_sesji_codex_jest_rozpakowana(sciezki, polac
 
     archiwizuj(polaczenie, sciezki, [Codex(katalog)])
 
-    kopia = sciezki.surowe / "codex" / "01a0f907-360d-71f3-b417-a54ac45251b5.jsonl.gz"
-    assert gzip.decompress(kopia.read_bytes()) == jsonl
+    kopia = sciezki.surowe / "codex" / "01a0f907-360d-71f3-b417-a54ac45251b5.jsonl.zst"
+    assert surowe.czytaj(kopia) == jsonl
 
 
 def test_nieudana_surowa_kopia_wraca_w_nastepnym_przebiegu(projekty, sciezki, polaczenie, monkeypatch):
@@ -64,7 +64,7 @@ def test_nieudana_surowa_kopia_wraca_w_nastepnym_przebiegu(projekty, sciezki, po
 
     assert raport.zaktualizowane == 2
     for sesja in ("sesja-1", "sesja-2"):
-        assert (sciezki.surowe / "claude_code" / f"{sesja}.jsonl.gz").is_file(), sesja
+        assert (sciezki.surowe / "claude_code" / f"{sesja}.jsonl.zst").is_file(), sesja
 
 
 def test_pomija_niezmienione_sesje(projekty, sciezki, polaczenie):
@@ -250,8 +250,8 @@ def test_obciety_plik_zst_nie_zastepuje_rozmowy_pusta(sciezki, polaczenie, tmp_p
 
     assert raport.nieczytelne == 1
     assert polaczenie.execute("SELECT count(*) FROM wiadomosci").fetchone()[0] == 40
-    kopia = sciezki.surowe / "codex" / "01a0f907-360d-71f3-b417-a54ac45251b5.jsonl.gz"
-    assert gzip.decompress(kopia.read_bytes()) == rekordy
+    kopia = sciezki.surowe / "codex" / "01a0f907-360d-71f3-b417-a54ac45251b5.jsonl.zst"
+    assert surowe.czytaj(kopia) == rekordy
 
 
 def test_plik_zst_z_kilkoma_ramkami(tmp_path):

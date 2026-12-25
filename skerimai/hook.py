@@ -4,7 +4,8 @@ Claude Code daje hookom SessionEnd łącznie 1,5 s, a archiwizacja sesji z nowym
 kilka sekund (wczytanie stemmera). Dlatego hook (`skerimai hook`) tylko uruchamia odłączony
 proces `python -m skerimai.hook` i od razu kończy. Proces w tle nie ma okna – wynik pokazuje
 w powiadomieniu Windows, a szczegóły i błędy zapisuje w dzienniku `archiwizator.log`.
-Ten sam proces w tle uruchamia ikona w zasobniku – dla źródeł bez hooka (Codex, KreionAI).
+Ten sam proces w tle uruchamia ikona w zasobniku – dla źródeł bez hooka (Codex, KreionAI); wtedy raz na tydzień
+robi też porządki w archiwum (`porzadki`).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from .archiwizator import Raport, archiwizuj
 from .baza import polacz
 from .blokada import CZEKAJ_NA_ARCHIWUM_S, blokada
 from .konfiguracja import Sciezki, domyslne_sciezki
+from .porzadki import porzadkuj
 from .tekst import liczba
 
 log = logging.getLogger("skerimai.hook")
@@ -165,6 +167,15 @@ def archiwizuj_w_tle(
     return True
 
 
+def porzadki_w_tle(sciezki: Sciezki, opis: str) -> None:
+    """Nieudane porządki nie zatrzymują archiwizacji."""
+    try:
+        for zrobione in porzadkuj(sciezki):
+            log.info("%s: porządki: %s", opis, zrobione)
+    except Exception:
+        log.warning("%s: porządki w archiwum nie powiodły się", opis, exc_info=True)
+
+
 def _main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m skerimai.hook")
     parser.add_argument("opis", nargs="?", default="ręcznie", help="skąd zlecenie – do dziennika")
@@ -180,6 +191,8 @@ def _main(argv: list[str]) -> int:
         handlers=[RotatingFileHandler(sciezki.dziennik, maxBytes=_ROZMIAR_DZIENNIKA, backupCount=1, encoding="utf-8")],
     )
     adaptery = [ADAPTERY[nazwa]() for nazwa in (args.zrodlo or [ZRODLO])]
+    if args.tylko_bledy:  # zlecenie ikony, na które nikt nie czeka; przed archiwizacją: ikona i `sprawdz` patrzą na ostatni wpis dziennika
+        porzadki_w_tle(sciezki, args.opis)
     return 0 if archiwizuj_w_tle(sciezki, args.opis, adaptery, powiadom=powiadomienie.pokaz,
                                  tylko_bledy=args.tylko_bledy) else 1
 

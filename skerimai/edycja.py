@@ -9,9 +9,7 @@ pliku. Pliki aplikacji (Claude Code, Codex, KreionAI) i wcześniejsze kopie zapa
 
 from __future__ import annotations
 
-import gzip
 import logging
-import os
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -19,8 +17,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import dokumenty, sekrety
-from .archiwizator import Raport, indeksuj_dokumenty, skrot_sesji, surowa_kopia
+from . import dokumenty, sekrety, surowe
+from .archiwizator import Raport, indeksuj_dokumenty, skrot_sesji
+from .baza import INDEKSY
 from .blokada import CZEKAJ_NA_ARCHIWUM_S, blokada
 from .konfiguracja import Sciezki
 from .magazyn import Magazyn
@@ -149,7 +148,8 @@ def usun_rozmowy(polaczenie: sqlite3.Connection, sciezki: Sciezki, ids: Iterable
                                    (rozmowa_id,))
                 polaczenie.execute("DELETE FROM rozmowy WHERE id = ?", (rozmowa_id,))  # kaskadą wiadomości i powiązania
                 polaczenie.execute("DELETE FROM stan_zrodel WHERE zrodlo = ? AND sesja = ?", (zrodlo, sesja))
-                pliki.append(surowa_kopia(sciezki, zrodlo, sesja))
+                kopia = surowe.sciezka(sciezki, zrodlo, sesja)
+                pliki += [kopia, surowe.dawna(kopia)]
                 pliki += _usun_osierocone(polaczenie, sciezki, zalaczniki)
                 usuniete += 1
         for plik in pliki:
@@ -266,7 +266,7 @@ def wymaz_sekret(polaczenie: sqlite3.Connection, sciezki: Sciezki, sekret: str, 
         indeksuj_dokumenty(polaczenie, Magazyn(sciezki.zalaczniki, polaczenie), rdzenie, Raport(), wymazany)
         for plik, dane in _surowe_kopie(sciezki, postep):
             if wymazany.wystepuje_w(dane):
-                _zapisz_gzip(plik, wymazany.bajty(dane))
+                surowe.popraw(plik, wymazany.bajty(dane))
                 wynik.surowe += 1
         _postep(postep, "Porządkuję bazę…")
         wyczysc_baze(polaczenie)
@@ -275,20 +275,15 @@ def wymaz_sekret(polaczenie: sqlite3.Connection, sciezki: Sciezki, sekret: str, 
 
 
 def _surowe_kopie(sciezki: Sciezki, postep: Postep | None) -> Iterator[tuple[Path, bytes]]:
-    pliki = sorted(sciezki.surowe.rglob("*.jsonl.gz")) if sciezki.surowe.is_dir() else []
+    pliki = surowe.pliki(sciezki)
     for nr, plik in enumerate(pliki, 1):
         _postep(postep, f"Surowe kopie: {nr} z {len(pliki)}…")
         try:
-            yield plik, gzip.decompress(plik.read_bytes())
-        except (OSError, EOFError):
+            dane = surowe.czytaj(plik)
+        except surowe.BLEDY_ODCZYTU:
             log.warning("Nie udało się odczytać %s", plik, exc_info=True)
-
-
-def _zapisz_gzip(plik: Path, dane: bytes) -> None:
-    tymczasowy = plik.with_suffix(".tmp")
-    with gzip.open(tymczasowy, "wb") as wyjscie:
-        wyjscie.write(dane)
-    os.replace(tymczasowy, plik)
+            continue
+        yield plik, dane
 
 
 def _postep(postep: Postep | None, opis: str) -> None:
@@ -300,7 +295,7 @@ def wyczysc_baze(polaczenie: sqlite3.Connection) -> None:
     """Usunięta treść nie może zostać w pliku bazy: indeksy FTS5 trzymają skasowane słowa w starych segmentach
     do scalenia (optimize), a SQLite – w wolnych stronach pliku i w dzienniku WAL (VACUUM, checkpoint)."""
     polaczenie.commit()
-    for tabela in ("fts_wiadomosci", "fts_zalaczniki"):
+    for tabela in INDEKSY:
         polaczenie.execute(f"INSERT INTO {tabela} ({tabela}) VALUES ('optimize')")
         polaczenie.commit()
     polaczenie.execute("VACUUM")

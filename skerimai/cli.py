@@ -34,6 +34,7 @@ from .instalacja import (
 from .konfiguracja import domyslne_sciezki
 from .kopia import utworz_kopie
 from .model import ROLA_UZYTKOWNIK
+from .porzadki import porzadkuj
 from .zapytania import (
     Filtry,
     czas_lokalny,
@@ -74,6 +75,11 @@ def _archiwizuj(args, polaczenie, sciezki) -> None:
             raise SystemExit(f"Archiwum zajęte przez inny proces dłużej niż {CZEKAJ_NA_ARCHIWUM_S:.0f} s – spróbuj później.")
         raport = archiwizuj(polaczenie, sciezki, adaptery, pelne=args.pelne)
     print(raport)
+
+
+def _porzadkuj(args, sciezki) -> None:
+    print("Scalam indeks i przepakowuję surowe kopie – za pierwszym razem trwa to kilka minut…", flush=True)
+    print("\n".join(porzadkuj(sciezki, od_razu=True)) or "Archiwum zajęte albo puste – spróbuj później.")
 
 
 def _szukaj(args, polaczenie, sciezki) -> None:
@@ -295,6 +301,9 @@ def main(argv: list[str] | None = None) -> None:
     p = polecenia.add_parser("kopia", help="spójna kopia archiwum, także w trakcie pracy aplikacji")
     p.add_argument("folder", help="gdzie utworzyć podkatalog skerimai-RRRR-MM-DD_GGMMSS")
     p.set_defaults(funkcja=_kopia)
+
+    p = polecenia.add_parser("porzadkuj", help="scal indeks i przepakuj starsze surowe kopie (ikona robi to raz na tydzień)")
+    p.set_defaults(funkcja=_porzadkuj, bez_bazy=True)
 
     p = polecenia.add_parser("instaluj", help="zainstaluj lub zaktualizuj kopię używaną (uv tool): z kopii rozwojowej"
                                               " bieżący commit, poza nią najnowsze wydanie z GitHuba; przy zamkniętych sesjach")

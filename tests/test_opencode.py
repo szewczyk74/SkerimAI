@@ -1,5 +1,4 @@
 import base64
-import gzip
 import json
 import sqlite3
 from contextlib import closing
@@ -7,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from skerimai import surowe
 from skerimai.adaptery.opencode import OpenCode
 from skerimai.archiwizator import archiwizuj
 from skerimai.model import ROLA_ASYSTENT, ROLA_UZYTKOWNIK
@@ -135,7 +135,7 @@ def test_archiwizacja(opencode, sciezki, polaczenie):
     assert {r.projekt for r in lista_rozmow(polaczenie)} == {"Kalkulator", "budzik"}
     trafienia = szukaj(polaczenie, "nakładka", Filtry(zrodlo="opencode"))
     assert trafienia and trafienia[0].tytul == "Nakładka Broken Ranks"
-    surowa = gzip.decompress((sciezki.surowe / "opencode" / f"{SESJA}.jsonl.gz").read_bytes()).decode("utf-8")
+    surowa = surowe.czytaj(sciezki.surowe / "opencode" / f"{SESJA}.jsonl.zst").decode("utf-8")
     assert "tajne.txt" in surowa and "myślę o nakładce" in surowa  # pełna kopia, także narzędzia
 
     assert archiwizuj(polaczenie, sciezki, [OpenCode(opencode)]).zaktualizowane == 0
